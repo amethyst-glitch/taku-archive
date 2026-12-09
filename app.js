@@ -1,0 +1,207 @@
+// 起動・ヘッダー・下部タブ・リアルタイム反映
+import { CONFIG } from './config.js';
+import { createDB } from './db.js';
+import { h, store, toast } from './util.js';
+import {
+  S, views, FONT_SIZES, isEditor, memberColor, renderTab, setTab, route, renderDetail, refreshList, syncDetail,
+  flushSaves, hasPending, pendingFor, closeDetail, paintPresence, reloadTable, copyShareLink, ask,
+  closeMenu, closeDrawer, drawerOpen,
+} from './core.js';
+import './home.js';
+import './scenario.js';
+import './character.js';
+import './events.js';
+import './rules.js';
+import { paintUnread } from './others.js';
+
+const TABS = [
+  { id: 'main', label: 'Main', icon: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>' },
+  { id: 'scenario', label: 'Scenario', icon: '<path d="M5 4h14v16H5z"/><path d="M5 9h14M10 9v11"/>' },
+  { id: 'rules', label: 'Rules', icon: '<path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M9 8h6M9 12h6"/>' },
+  { id: 'character', label: 'Character', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' },
+  { id: 'events', label: 'Events', icon: '<path d="M12 3v18"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="14" r="2"/><path d="M14 7h5M5 14h5"/>' },
+  { id: 'others', label: 'Others', icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>' },
+];
+
+main().catch(err => {
+  console.error(err);
+  document.body.replaceChildren(h('main', { class: 'login' }, h('h1', {}, CONFIG.appName),
+    h('p', { class: 'error' }, '読み込みに失敗しました：' + err.message)));
+});
+
+async function main() {
+  applyFontSize();
+  S.db = await createDB();
+  S.me = await S.db.init();
+  if (S.me.role === 'none') return renderLogin();
+  if (S.me.role === 'nomember') return renderNoMember();
+  S.members = await S.db.members();
+  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]);
+  const saved = store.get('tab', 'main');
+  S.tab = TABS.some(t => t.id === saved) ? saved : 'main';
+  renderApp();
+  S.db.subscribe(onRemote);
+  if (isEditor()) S.db.joinPresence(S.me.name, list => { S.presence = list.filter(p => p.name !== S.me.name); paintPresence(); });
+  window.addEventListener('popstate', route);
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (document.querySelector('.ctx-menu')) { closeMenu(); return; }
+    if (drawerOpen()) { closeDrawer(); return; }
+    if (S.open && !document.getElementById('ask') && !document.querySelector('#modal .overlay')) closeDetail();
+  });
+  window.addEventListener('resize', closeMenu);
+  window.addEventListener('focus', () => { if (!hasPending()) reloadAll(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSaves(); else views.others.markRead?.(); });
+  window.addEventListener('beforeunload', e => { if (hasPending()) { flushSaves(); e.preventDefault(); } });
+  if (S.me.role === 'viewer') setInterval(reloadAll, 60000);
+  route();
+}
+
+async function loadQuotes() {
+  try { S.latestQuotes = await S.db.latestQuotes(30); } catch { S.latestQuotes = []; }
+}
+
+function applyFontSize() {
+  const i = Math.min(store.get('font2', 1), FONT_SIZES.length - 1);
+  document.documentElement.style.fontSize = FONT_SIZES[i].px + 'px';
+}
+
+/* ---------------- ログイン ---------------- */
+function renderLogin() {
+  const msg = h('p', { class: 'error', role: 'alert' });
+  const email = h('input', { type: 'email', required: true, autocomplete: 'username', placeholder: 'メールアドレス' });
+  const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password', placeholder: 'パスワード' });
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, 'ログイン');
+  document.body.replaceChildren(h('main', { class: 'login' },
+    h('h1', {}, CONFIG.appName),
+    h('form', {
+      onsubmit: async e => {
+        e.preventDefault(); btn.disabled = true; msg.textContent = '';
+        try { await S.db.signIn(email.value.trim(), pw.value); location.reload(); }
+        catch (err) { msg.textContent = 'ログインできませんでした：' + err.message; btn.disabled = false; }
+      },
+    }, email, pw, btn, msg),
+    h('p', { class: 'muted small' }, '閲覧用リンクを受け取った方は、そのリンクから開いてください。')));
+}
+
+function renderNoMember() {
+  document.body.replaceChildren(h('main', { class: 'login' },
+    h('h1', {}, CONFIG.appName),
+    h('p', {}, `${S.me.email} はメンバーに登録されていません。管理している人に登録を頼んでください。`),
+    h('button', { class: 'btn', type: 'button', onclick: async () => { await S.db.signOut(); location.reload(); } }, 'ログアウト')));
+}
+
+/* ---------------- 骨組み ---------------- */
+function renderApp() {
+  document.title = CONFIG.appName;
+  document.body.replaceChildren(
+    renderHeader(),
+    h('main', { id: 'main', class: 'main' }),
+    h('button', { id: 'fab', class: 'fab', type: 'button', hidden: true, onclick: () => views[S.tab]?.add?.() }, h('span', { 'aria-hidden': 'true' }, '＋')),
+    h('div', { id: 'detail' }),
+    h('div', { id: 'modal' }),
+    renderTabbar());
+  renderTab();
+  paintUnread();
+}
+
+function renderHeader() {
+  const fontBtn = h('button', {
+    class: 'btn ghost small', type: 'button', title: '文字の大きさ',
+    onclick: () => {
+      const i = (Math.min(store.get('font2', 1), FONT_SIZES.length - 1) + 1) % FONT_SIZES.length;
+      store.set('font2', i); applyFontSize(); fontBtn.textContent = '文字 ' + FONT_SIZES[i].label;
+    },
+  }, '文字 ' + FONT_SIZES[Math.min(store.get('font2', 1), FONT_SIZES.length - 1)].label);
+
+  const right = [];
+  if (isEditor()) right.push(h('button', { class: 'btn ghost small', type: 'button', onclick: copyShareLink }, '共有'));
+  right.push(fontBtn);
+  if (S.db.mode === 'demo') {
+    const sel = h('select', {
+      class: 'user-switch', 'aria-label': 'デモ用：ログイン中の人を切り替え',
+      onchange: async () => {
+        await flushSaves(); S.db.setUser(sel.value); S.me.name = sel.value;
+        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]);
+        renderTab(); route(); toast(`${sel.value} として表示中`);
+      },
+    }, S.members.map(m => h('option', { value: m }, m)));
+    sel.value = S.me.name;
+    right.push(h('span', { class: 'badge demo' }, 'デモ'), sel);
+  } else if (S.me.role === 'viewer') {
+    right.push(h('span', { class: 'badge' }, '閲覧のみ'));
+  } else {
+    right.push(h('button', {
+      class: 'btn ghost small user-chip', type: 'button', style: { '--c': memberColor(S.me.name) },
+      onclick: async () => { if (await ask('ログアウトしますか？', 'ログアウト')) { await flushSaves(); await S.db.signOut(); location.reload(); } },
+    }, S.me.name));
+  }
+  return h('header', { class: 'app-header' },
+    h('button', { class: 'brand', type: 'button', onclick: () => setTab('main') }, CONFIG.appName),
+    h('span', { id: 'save-status', class: 'save-status', 'aria-live': 'polite' }),
+    h('div', { class: 'header-right' }, right));
+}
+
+function renderTabbar() {
+  return h('nav', { class: 'tabbar', 'aria-label': 'メニュー' }, TABS.map(t => {
+    const icon = h('span', { class: 'tab-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${t.icon}</svg>`;
+    return h('button', { class: 'tab' + (S.tab === t.id ? ' active' : ''), type: 'button', dataset: { tab: t.id }, onclick: () => setTab(t.id) },
+      icon, h('span', { class: 'tab-label' }, t.label));
+  }));
+}
+
+/* ---------------- リアルタイム ---------------- */
+function onRemote(table, ev, nw, old) {
+  if (['sessions', 'characters', 'events', 'house_rules'].includes(table)) {
+    if (ev === 'DELETE') {
+      S[table] = S[table].filter(x => x.id !== old.id);
+      if (S.open?.table === table && S.open.id === old.id) { closeDetail(); toast('削除されました（ゴミ箱から戻せます）'); }
+    } else {
+      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S[table].findIndex(x => x.id === nw.id);
+      if (i >= 0) S[table][i] = merged; else S[table].push(merged);
+      syncDetail(table, merged);
+    }
+    refreshList();
+    document.querySelectorAll('#detail [data-picker]').forEach(el => el._redraw?.());
+    if (table === 'sessions') views.character.refreshAppearances?.();
+    if (S.tab === 'events' && table !== 'events') views.events.refresh();
+  } else if (table === 'messages' || table === 'memos') {
+    if (ev === 'DELETE') S[table] = S[table].filter(x => x.id !== old.id);
+    else {
+      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S[table].findIndex(x => x.id === nw.id);
+      if (i >= 0) S[table][i] = merged; else S[table].push(merged);
+    }
+    if (S.tab === 'others') views.others.refresh();
+    else if (S.tab === 'main' && !S.open) refreshList();
+    paintUnread();
+    if (table === 'messages' && ev === 'INSERT' && nw.author !== S.me.name && !(S.tab === 'others' && views.others.isMessages())) toast(`${nw.author} からメッセージ：${String(nw.body).slice(0, 30)}`);
+  } else if (table === 'custom_fields') {
+    if (ev === 'DELETE') S.custom_fields = S.custom_fields.filter(x => x.id !== old.id);
+    else {
+      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S.custom_fields.findIndex(x => x.id === nw.id);
+      if (i >= 0) S.custom_fields[i] = merged; else S.custom_fields.push(merged);
+    }
+    views.character.refreshCustom();
+    views.character.redrawManager();
+  } else if (table === 'quotes' || table === 'session_files') {
+    views.scenario.onChild(table, nw, old);
+    if (table === 'quotes') loadQuotes().then(() => { if (S.tab === 'main' && !S.open) refreshList(); });
+  }
+}
+
+async function reloadAll() {
+  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]); }
+  catch (e) { console.error(e); return; }
+  refreshList();
+  paintUnread();
+  if (!S.open) return;
+  const e = S[S.open.table].find(x => x.id === S.open.id);
+  if (!e) { renderDetail(); return; }
+  syncDetail(S.open.table, e);
+  document.querySelectorAll('#detail [data-picker]').forEach(el => el._redraw?.());
+  views.scenario.refreshQuotes?.();
+}

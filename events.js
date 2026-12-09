@@ -1,0 +1,472 @@
+// Events タブ：物語上の日付で並べる年表
+import { h, $, store, toast, fmtDateTime } from './util.js';
+import { CONFIG } from './config.js';
+import {
+  S, views, isEditor, canEdit, find, avatar, field, visibilityField, pickerField, openDetail, historySection, viewValue,
+  kebab, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, setTab,
+  deleteEntity, openTrash, paintPresence, visLabel, openModal,
+} from './core.js';
+import { STATUS_CLASS } from './scenario.js';
+
+const T = 'events';
+const CATEGORIES = ['出来事', '個人の出来事', '世界の出来事', 'その他'];
+const TYPES = [
+  { id: 'scenario', label: 'シナリオ' },
+  { id: 'birth', label: '誕生' },
+  { id: 'event', label: '出来事' },
+];
+const LABELS = {
+  title: 'タイトル', category: '種類', year: '年', month: '月', day: '日', end_year: '終了年', end_month: '終了月',
+  end_day: '終了日', date_note: '日付メモ', character_ids: '関係するキャラ', session_id: '関係するシナリオ',
+  description: '内容', tags: 'タグ', visibility: '公開範囲',
+};
+const F = {
+  q: '', types: new Set(store.get('evTypes', TYPES.map(t => t.id))), yearly: store.get('evYearly', false),
+  char: '', genre: '', tags: new Set(), order: store.get('evOrder2', 'story'), calY: null, calM: null,
+};
+export const eventTitle = e => e.title || '（無題の出来事）';
+
+/* ---------------- 年表に並べる項目を集める ---------------- */
+const splitDate = d => (d ? String(d).slice(0, 10).split('-').map(Number) : [null, null, null]);
+const sortKey = it => (it.y ?? 99999) * 10000 + (it.m || 0) * 100 + (it.d || 0);
+
+function collect() {
+  const items = [];
+  for (const s of S.sessions) {
+    const [y, m, d] = splitDate(s.story_start);
+    const [ey, em, ed] = splitDate(s.story_end);
+    items.push({
+      type: 'scenario', key: 's' + s.id, y, m, d, ey, em, ed, note: s.story_note, title: s.title || '（無題）',
+      chars: [...(s.pc_ids || []), ...(s.npc_ids || [])], tags: s.tags || [], ref: s, open: () => openDetail('sessions', s.id),
+    });
+  }
+  for (const c of S.characters) {
+    if (c.birth_year) {
+      items.push({
+        type: 'birth', key: 'b' + c.id, y: c.birth_year, m: c.birth_month, d: c.birth_day,
+        title: `${c.name || '（名前未設定）'} 誕生`, chars: [c.id], tags: [], ref: c, open: () => openDetail('characters', c.id),
+      });
+    }
+  }
+  for (const e of S.events) {
+    items.push({
+      type: 'event', key: 'e' + e.id, y: e.year, m: e.month, d: e.day, ey: e.end_year, em: e.end_month, ed: e.end_day,
+      note: e.date_note, title: eventTitle(e), chars: e.character_ids || [], tags: e.tags || [], ref: e,
+      open: () => openDetail('events', e.id),
+    });
+  }
+  return items;
+}
+
+// 毎年の誕生日（表示している年の分だけ）
+function yearlyBirthdays(years) {
+  const out = [];
+  for (const c of S.characters) {
+    if (!c.birth_month || !c.birth_day) continue;
+    for (const y of years) {
+      if (c.birth_year && y <= c.birth_year) continue;
+      const age = c.birth_year ? `（${y - c.birth_year}歳）` : '';
+      out.push({
+        type: 'birth', yearly: true, key: `bd${c.id}-${y}`, y, m: c.birth_month, d: c.birth_day,
+        title: `${c.name || '（名前未設定）'}の誕生日${age}`, chars: [c.id], tags: [], ref: c,
+        open: () => openDetail('characters', c.id),
+      });
+    }
+  }
+  return out;
+}
+
+function charGenres(ids) {
+  return new Set(ids.flatMap(id => find('characters', id)?.genres || []));
+}
+
+function matches(it) {
+  if (!F.types.has(it.type)) return false;
+  if (F.char && !it.chars.includes(F.char)) return false;
+  if (F.genre && !charGenres(it.chars).has(F.genre) && !it.tags.includes(F.genre)) return false;
+  if (F.tags.size && !it.tags.some(t => F.tags.has(t))) return false;
+  const q = F.q.trim().toLowerCase();
+  if (q) {
+    const names = it.chars.map(id => find('characters', id)?.name || '').join(' ');
+    const extra = it.type === 'event' ? it.ref.description : it.type === 'scenario' ? it.ref.memo : '';
+    if (![it.title, it.note, names, extra, ...it.tags].join(' ').toLowerCase().includes(q)) return false;
+  }
+  return true;
+}
+
+function dateLabel(it) {
+  const md = (m, d) => (m && d ? `${m}/${d}` : m ? `${m}月` : '');
+  if (it.y == null) return '—';
+  const start = md(it.m, it.d) || 'この年';
+  if (!it.ey && !it.em && !it.ed) return start;
+  if (it.ey === it.y && it.em === it.m && it.ed && it.ed !== it.d) return `${start}〜${it.ed}`;
+  if (it.ey === it.y || !it.ey) { const e = md(it.em, it.ed); return e && e !== start ? `${start}〜${e}` : start; }
+  return `${start}〜${it.ey}/${md(it.em, it.ed) || ''}`.replace(/\/$/, '');
+}
+
+/* ---------------- 画面 ---------------- */
+const ORDERS = [
+  ['story', '物語の時系列（古い順）'], ['story_desc', '物語の時系列（新しい順）'],
+  ['created', '登録が新しい順'], ['created_asc', '登録が古い順'], ['updated', '更新が新しい順'],
+];
+const isFlat = () => !F.order.startsWith('story');
+const tsOf = it => (it.type === 'birth' ? it.ref.created_at : it.ref.created_at) || '';
+const updOf = it => it.ref.updated_at || it.ref.created_at || '';
+
+function render(main) {
+  main.replaceChildren(h('div', { class: 'ev-top' },
+    h('details', { class: 'cal-wrap', open: store.get('calOpen', true), ontoggle: e => store.set('calOpen', e.target.open) },
+      h('summary', {}, h('span', {}, 'カレンダー'), h('span', { id: 'cal-label', class: 'muted small' })),
+      h('div', { id: 'cal' })),
+    h('div', { class: 'ev-side' },
+      topBar({
+        q: F.q, placeholder: 'タイトル・キャラ・タグなどで検索',
+        onSearch: v => { F.q = v; refresh(); }, onMenu: openFilters, onClear: clearFilters,
+      }),
+      h('section', { class: 'month-list', id: 'month-list' }))),
+    h('p', { id: 'ev-count', class: 'muted small ev-count' }),
+    h('div', { id: 'timeline', class: 'timeline' }));
+  refresh();
+}
+
+function clearFilters() {
+  F.types = new Set(TYPES.map(t => t.id)); store.set('evTypes', [...F.types]);
+  F.char = ''; F.genre = ''; F.tags.clear();
+  refresh();
+}
+function activeFilters() {
+  const out = [];
+  if (F.types.size < TYPES.length) out.push(TYPES.filter(t => F.types.has(t.id)).map(t => t.label).join('/') || '種類なし');
+  if (F.char) out.push(find('characters', F.char)?.name || 'キャラ');
+  if (F.genre) out.push(F.genre);
+  if (F.tags.size) out.push([...F.tags].map(t => '#' + t).join(' '));
+  return out;
+}
+
+function openFilters() {
+  const charSel = h('select', { 'aria-label': 'キャラ', onchange: () => { F.char = charSel.value; refresh(); } },
+    h('option', { value: '' }, 'すべて'),
+    [...S.characters].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'PC' ? -1 : 1) || (a.kana || a.name).localeCompare(b.kana || b.name, 'ja'))
+      .map(c => h('option', { value: c.id }, `${c.kind}｜${c.name || '（名前未設定）'}`)));
+  charSel.value = F.char;
+  const genreSel = h('select', { 'aria-label': 'ジャンル', onchange: () => { F.genre = genreSel.value; refresh(); } },
+    h('option', { value: '' }, 'すべて'), (CONFIG.genres || []).map(g => h('option', { value: g }, g)));
+  genreSel.value = F.genre;
+  const orderSel = h('select', { 'aria-label': '並び順', onchange: () => { F.order = orderSel.value; store.set('evOrder2', F.order); refresh(); } },
+    ORDERS.map(([v, l]) => h('option', { value: v }, l)));
+  orderSel.value = F.order;
+  const lab = (t, el) => h('label', { class: 'field' }, h('span', { class: 'label' }, t), el);
+  openDrawer('Events の絞り込み',
+    h('div', { class: 'drawer-sec' }, h('span', { class: 'label muted small' }, '種類'), h('div', { class: 'toggle-chips', id: 'ev-types' })),
+    h('div', { class: 'drawer-sec' }, lab('キャラ', charSel), lab('ジャンル', genreSel)),
+    h('div', { class: 'drawer-sec' }, h('span', { class: 'label muted small' }, 'タグ'), h('div', { class: 'toggle-chips', id: 'ev-tags' })),
+    h('div', { class: 'drawer-sec' }, lab('並び順', orderSel)),
+    isEditor() && h('div', { class: 'drawer-sec drawer-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { closeDrawer(); openTrash(T, eventTitle); } }, 'ゴミ箱')));
+  drawChips();
+}
+
+function drawChips() {
+  const types = $('#ev-types');
+  if (types) {
+    const chip = (on, label, click) => h('button', { class: 'tchip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: click }, label);
+    types.replaceChildren(
+      ...TYPES.map(t => chip(F.types.has(t.id), t.label, () => {
+        F.types.has(t.id) ? F.types.delete(t.id) : F.types.add(t.id);
+        store.set('evTypes', [...F.types]); refresh();
+      })),
+      chip(F.yearly, '毎年の誕生日', () => { F.yearly = !F.yearly; store.set('evYearly', F.yearly); refresh(); }));
+  }
+  const tagBox = $('#ev-tags');
+  if (tagBox) {
+    const all = [...new Set([...S.sessions.flatMap(s => s.tags || []), ...S.events.flatMap(e => e.tags || [])])].sort((a, b) => a.localeCompare(b, 'ja'));
+    for (const t of [...F.tags]) if (!all.includes(t)) F.tags.delete(t);
+    tagBox.replaceChildren(...(all.length ? [...all.map(t => h('button', {
+      class: 'tchip small' + (F.tags.has(t) ? ' on' : ''), type: 'button', 'aria-pressed': String(F.tags.has(t)),
+      onclick: () => { F.tags.has(t) ? F.tags.delete(t) : F.tags.add(t); refresh(); },
+    }, '#' + t))] : [h('span', { class: 'muted small' }, 'タグはまだありません')]));
+  }
+}
+
+function refresh() {
+  const box = $('#timeline');
+  if (!box) return;
+  drawChips();
+  const act = activeFilters();
+  updateTopBar(act.length, act.length ? '絞り込み中：' + act.join('・') : '');
+  const base = collect();
+  const years = [...new Set(base.filter(i => i.y != null).map(i => i.y))];
+  const withYearly = F.yearly && F.types.has('birth');
+  let items = (withYearly && !isFlat() ? base.concat(yearlyBirthdays(years)) : base).filter(matches);
+  drawCalendar(base.filter(matches), withYearly);
+
+  const empty = h('p', { class: 'muted empty' }, S.sessions.length + S.events.length
+    ? '条件に合うものがありません' : 'シナリオに「物語上の日付」を入れるか、右下の「＋」で出来事を追加すると年表に並びます。');
+  box.classList.toggle('flat', isFlat());
+
+  if (isFlat()) {
+    // 登録日・更新日順：年で区切らず1本のリストに
+    const key = F.order === 'updated' ? updOf : tsOf;
+    items.sort((a, b) => String(key(a)).localeCompare(String(key(b))));
+    if (F.order !== 'created_asc') items.reverse();
+    $('#ev-count').textContent = items.length ? `${items.length}件` : '';
+    box.replaceChildren(...(items.length
+      ? [h('ol', { class: 'yr-list flat-list' }, items.map(it => item(it, F.order === 'updated' ? '更新' : '登録', key(it))))]
+      : [empty]));
+    paintPresence();
+    return;
+  }
+
+  const dated = items.filter(i => i.y != null).sort((a, b) => sortKey(a) - sortKey(b) || typeRank(a) - typeRank(b));
+  const undated = items.filter(i => i.y == null);
+  const groups = new Map();
+  for (const it of dated) { if (!groups.has(it.y)) groups.set(it.y, []); groups.get(it.y).push(it); }
+  let entries = [...groups.entries()];
+  if (F.order === 'story_desc') entries = entries.reverse().map(([y, l]) => [y, [...l].reverse()]);
+  const focus = F.char && find('characters', F.char);
+
+  $('#ev-count').textContent = items.length ? `${items.length}件${undated.length ? `（うち時期不明 ${undated.length}件）` : ''}` : '';
+  box.replaceChildren(
+    ...entries.map(([y, list]) => h('section', { class: 'yr' },
+      h('h3', { class: 'yr-head' },
+        h('button', { class: 'yr-btn', type: 'button', title: 'この年をカレンダーで見る', onclick: () => showOnCalendar(y, list.find(i => i.m)?.m || 1) },
+          h('span', { class: 'yr-num' }, y), '年'),
+        focus?.birth_year && y >= focus.birth_year && h('small', {}, `${focus.name} ${y - focus.birth_year}歳`)),
+      h('ol', { class: 'yr-list' }, list.map(it => item(it))))),
+    ...(undated.length ? [h('section', { class: 'yr undated' },
+      h('h3', { class: 'yr-head' }, '時期不明'),
+      h('p', { class: 'muted small' }, '物語上の日付が未入力のもの'),
+      h('ol', { class: 'yr-list' }, undated.map(it => item(it))))] : []),
+    ...(items.length ? [] : [empty]));
+  paintPresence();
+}
+
+/* ---------------- カレンダー ---------------- */
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+const lastDay = (y, m) => new Date(y, m, 0).getDate();
+
+function calInit(items) {
+  if (F.calY) return;
+  const saved = store.get('calYM', null);
+  if (saved) { [F.calY, F.calM] = saved; return; }
+  const latest = items.filter(i => i.y != null && i.m).sort((a, b) => sortKey(b) - sortKey(a))[0];
+  F.calY = latest?.y || new Date().getFullYear();
+  F.calM = latest?.m || new Date().getMonth() + 1;
+}
+function setCal(y, m) {
+  if (m < 1) { y -= 1; m = 12; }
+  if (m > 12) { y += 1; m = 1; }
+  F.calY = y; F.calM = m; store.set('calYM', [y, m]);
+  refresh();
+}
+function showOnCalendar(y, m) {
+  const wrap = $('.cal-wrap');
+  if (wrap) wrap.open = true;
+  setCal(y, m);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function drawCalendar(items, withYearly) {
+  const box = $('#cal');
+  if (!box) return;
+  calInit(items);
+  const y = F.calY, m = F.calM;
+  if (withYearly) items = items.concat(yearlyBirthdays([y]).filter(matches));
+  $('#cal-label').textContent = `${y}年${m}月`;
+
+  const days = Array.from({ length: lastDay(y, m) + 1 }, () => []);
+  const monthOnly = [], yearOnly = [];
+  const ms = new Date(y, m - 1, 1), me = new Date(y, m - 1, lastDay(y, m));
+  for (const it of items) {
+    if (it.y == null) continue;
+    if (!it.m) { if (it.y === y) yearOnly.push(it); continue; }
+    const start = new Date(it.y, it.m - 1, it.d || 1);
+    const hasEnd = it.ey || it.em || it.ed;
+    const ey = it.ey || it.y, em = it.em || it.m;
+    const end = hasEnd ? new Date(ey, em - 1, it.ed || (it.em ? lastDay(ey, em) : it.d || 1)) : start;
+    if (!it.d && !hasEnd) { if (it.y === y && it.m === m) monthOnly.push(it); continue; }
+    if (end < ms || start > me) continue;
+    let cur = start < ms ? new Date(ms) : new Date(start);
+    for (let n = 0; cur <= end && cur <= me && n < 62; n++) { days[cur.getDate()].push(it); cur.setDate(cur.getDate() + 1); }
+  }
+
+  const yIn = h('input', { class: 'cal-year', inputmode: 'numeric', value: String(y), 'aria-label': '年', onchange: e => { const v = parseInt(e.target.value, 10); if (v) setCal(v, m); } });
+  const mSel = h('select', { class: 'cal-month', 'aria-label': '月', onchange: e => setCal(y, Number(e.target.value)) },
+    Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1) }, `${i + 1}月`)));
+  mSel.value = String(m);
+
+  const first = ms.getDay();
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push(h('div', { class: 'cal-cell blank' }));
+  for (let d = 1; d <= lastDay(y, m); d++) {
+    const list = days[d];
+    const wd = (first + d - 1) % 7;
+    cells.push(h(list.length ? 'button' : 'div', {
+      class: `cal-cell${list.length ? ' has' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}`, type: list.length ? 'button' : null,
+      onclick: list.length ? () => dayList(`${y}年${m}月${d}日（${WEEK[wd]}）`, list) : null,
+    },
+    h('span', { class: 'cal-d' }, d),
+    list.length > 0 && h('span', { class: 'cal-dots' }, list.slice(0, 4).map(it => h('i', { class: `dot dot-${it.type}` }))),
+    list.length > 0 && h('span', { class: 'cal-labels' }, list.slice(0, 2).map(it => h('span', { class: `cal-l l-${it.type}` }, it.title)),
+      list.length > 2 && h('span', { class: 'cal-more' }, `ほか${list.length - 2}件`))));
+  }
+
+  const loose = [...monthOnly.map(it => ['この月', it]), ...yearOnly.map(it => ['この年', it])];
+  const ml = $('#month-list');
+  if (ml) {
+    const seen = new Set();
+    const inMonth = [];
+    for (let d = 1; d < days.length; d++) for (const it of days[d]) if (!seen.has(it.key)) { seen.add(it.key); inMonth.push(it); }
+    for (const it of monthOnly) inMonth.push(it);
+    ml.replaceChildren(h('h3', {}, `${y}年${m}月のできごと`),
+      ...(inMonth.length ? [h('ol', { class: 'yr-list day-list' }, inMonth.map(it => item(it)))] : [h('p', { class: 'muted small' }, 'この月には何もありません')]));
+  }
+  box.replaceChildren(
+    h('div', { class: 'cal-nav' },
+      h('button', { class: 'btn ghost small', type: 'button', 'aria-label': '前の月', onclick: () => setCal(y, m - 1) }, '‹'),
+      yIn, h('span', {}, '年'), mSel,
+      h('button', { class: 'btn ghost small', type: 'button', 'aria-label': '次の月', onclick: () => setCal(y, m + 1) }, '›')),
+    h('div', { class: 'cal-grid' },
+      WEEK.map((w, i) => h('div', { class: `cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}` }, w)),
+      cells),
+    ...(loose.length ? [h('div', { class: 'cal-loose' }, loose.map(([lab, it]) =>
+      h('button', { class: 'pchip', type: 'button', onclick: it.open }, h('i', { class: `dot dot-${it.type}` }), h('small', { class: 'muted' }, lab), it.title)))] : []));
+}
+
+function dayList(title, list) {
+  const close = openModal(title, h('ol', { class: 'yr-list day-list' }, list.map(it => item(it, null, null, () => close()))));
+}
+
+const typeRank = it => ({ birth: 0, event: 1, scenario: 2 }[it.type]);
+
+function item(it, stampLabel, stamp, before) {
+  const chars = it.chars.map(id => find('characters', id)).filter(Boolean);
+  const r = it.ref;
+  const meta = [];
+  if (it.type === 'scenario') {
+    meta.push(h('span', { class: 'badge sys' }, r.system), h('span', { class: `badge st-${STATUS_CLASS[r.status] || 'plan'}` }, r.status));
+  } else if (it.type === 'event') {
+    meta.push(h('span', { class: 'badge ev-cat' }, r.category));
+  }
+  if (r.visibility && r.visibility !== 'all' && it.type !== 'birth') meta.push(h('span', { class: 'badge lock' }, '🔒 ' + visLabel(r.visibility)));
+  const tableKey = it.type === 'scenario' ? `sessions:${r.id}` : it.type === 'event' ? `events:${r.id}` : `characters:${r.id}`;
+  return h('li', { class: `ev ev-${it.type}${it.yearly ? ' yearly' : ''}` },
+    h('div', {
+      class: 'ev-btn card', role: 'button', tabindex: '0', dataset: { key: tableKey },
+      onclick: () => { before?.(); it.open(); },
+      onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) { before?.(); it.open(); } },
+    },
+      before ? null : kebab(() => itemMenu(it)),
+      h('span', { class: 'ev-date' }, stampLabel && it.y != null ? h('span', { class: 'ev-year' }, `${it.y}年`) : null, dateLabel(it)),
+      h('span', { class: 'ev-main' },
+        h('span', { class: 'ev-title' }, it.type === 'birth' ? '🎂 ' : '', it.title),
+        it.note && h('span', { class: 'ev-note muted small' }, it.note),
+        meta.length > 0 && h('span', { class: 'card-badges' }, meta),
+        chars.length > 0 && it.type !== 'birth' && h('span', { class: 'ev-chars' }, chars.slice(0, 6).map(c => avatar(c, 20)),
+          chars.length > 6 && h('span', { class: 'muted small' }, `+${chars.length - 6}`)),
+        it.tags.length > 0 && h('span', { class: 'chips' }, it.tags.map(t => h('span', { class: 'chip tag' }, '#' + t))),
+        stampLabel && stamp && h('span', { class: 'muted small' }, `${stampLabel} ${fmtDateTime(stamp)}`),
+        h('span', { class: 'card-presence' }))));
+}
+
+function itemMenu(it) {
+  const r = it.ref;
+  const table = it.type === 'scenario' ? 'sessions' : it.type === 'event' ? 'events' : 'characters';
+  return [
+    { label: '開く', onClick: () => openDetail(table, r.id) },
+    { label: '編集', onClick: () => openDetail(table, r.id, { edit: true }) },
+    it.y != null && it.m && { label: 'カレンダーで見る', onClick: () => showOnCalendar(it.y, it.m) },
+    it.type === 'event' && { label: '複製', onClick: () => duplicate(T, r, x => ({ title: (x.title || '（無題の出来事）') + '（コピー）' })) },
+    it.type === 'event' && 'sep',
+    it.type === 'event' && { label: 'ゴミ箱へ', danger: true, onClick: () => deleteEntity(T, r, eventTitle(r)) },
+  ];
+}
+
+function menu(e) {
+  return [
+    e.year && e.month && { label: 'カレンダーで見る', onClick: () => { showOnCalendar(e.year, e.month); } },
+    { label: '複製', onClick: () => duplicate(T, e, x => ({ title: (x.title || '（無題の出来事）') + '（コピー）' })) },
+    'sep',
+    { label: 'ゴミ箱へ', danger: true, onClick: () => deleteEntity(T, e, eventTitle(e)) },
+  ];
+}
+
+// ＋：出来事 / シナリオ / 誕生日（キャラ） を選ぶ
+function chooseAdd() {
+  chooser('年表に追加', [
+    { label: '出来事', sub: 'シナリオ以外のできごと', onClick: newEvent },
+    { label: 'シナリオ', sub: 'Emoklore / CoC', onClick: () => views.scenario.add() },
+    { label: '誕生日', sub: 'PC・NPCを追加して誕生日を入力', onClick: () => views.character.add() },
+  ]);
+}
+
+async function newEvent() {
+  try {
+    const init = { title: '', category: '出来事', character_ids: F.char ? [F.char] : [] };
+    const e = await S.db.create(T, init);
+    S.events.push(e);
+    refresh();
+    openDetail(T, e.id, { edit: true });
+    setTimeout(() => $('#f-title')?.focus(), 60);
+  } catch (err) { toast('作成できませんでした：' + err.message); }
+}
+
+/* ---------------- 出来事の詳細 ---------------- */
+function detail(e) {
+  const f = (path, label, type, opt) => field(T, e, path, label, type, opt);
+  const sessionOpts = [{ value: '', label: '—' },
+    ...[...S.sessions].sort((a, b) => (a.story_start || '9999').localeCompare(b.story_start || '9999'))
+      .map(s => ({ value: s.id, label: s.title || '（無題）' }))];
+  const sessionLink = h('div', { class: 'row-actions vkeep-host' });
+  const drawLink = () => {
+    const cur = find(T, e.id) || e;
+    const s = cur.session_id && find('sessions', cur.session_id);
+    sessionLink.replaceChildren(...(s ? [h('button', { class: 'btn small vkeep', type: 'button', onclick: () => openDetail('sessions', s.id) }, `『${s.title || '（無題）'}』を開く`)] : []));
+  };
+  drawLink();
+  return [
+    h('section', { class: 'section' }, h('h2', {}, '出来事'),
+      f('title', 'タイトル', 'text', { ph: '例：灯と澪が出会う', onInput: v => { $('#detail-title').textContent = v || '（無題の出来事）'; } }),
+      h('div', { class: 'two' }, f('category', '種類', 'select', { options: CATEGORIES }), visibilityField(T, e)),
+      f('description', '内容', 'textarea', { rows: 3 }),
+      f('tags', 'タグ', 'tags', { ph: '例：出会い、事件、海' })),
+    canEdit() ? h('section', { class: 'section' }, h('h2', {}, '物語上の日付'),
+      h('p', { class: 'muted small' }, '年だけ・年と月だけでもOK。年が空なら「時期不明」に並びます。'),
+      h('div', { class: 'three' }, f('year', '年', 'int', { ph: '2019' }), f('month', '月', 'int', { ph: '8' }), f('day', '日', 'int', { ph: '12' })),
+      h('div', { class: 'three' }, f('end_year', '終わりの年（任意）', 'int'), f('end_month', '月', 'int'), f('end_day', '日', 'int')),
+      f('date_note', '日付メモ', 'text', { ph: '例：桜の散るころ／1999年夏頃' }))
+      : h('section', { class: 'section' }, h('h2', {}, '物語上の日付'),
+        viewValue('日付', fullDate(e)), viewValue('日付メモ', e.date_note)),
+    h('section', { class: 'section wide' }, h('h2', {}, '関係するもの'),
+      pickerField(T, e, 'character_ids', 'キャラクター', 'all'),
+      canEdit() && f('session_id', '関係するシナリオ', 'select', { options: sessionOpts, onInput: drawLink, emptyNull: true }),
+      sessionLink),
+    canEdit() && historySection(T, e, LABELS),
+    canEdit() && h('div', { class: 'danger-zone wide' },
+      h('button', { class: 'btn danger', type: 'button', onclick: () => deleteEntity(T, e, eventTitle(e)) }, 'この出来事をゴミ箱へ')),
+  ];
+}
+
+function fullDate(e) {
+  if (e.year == null) return '';
+  const one = (y, m, d) => `${y}年${m ? m + '月' : ''}${m && d ? d + '日' : ''}`;
+  const a = one(e.year, e.month, e.day);
+  if (!e.end_year && !e.end_month && !e.end_day) return a;
+  return `${a}〜${one(e.end_year || e.year, e.end_month, e.end_day)}`;
+}
+
+// 他のタブから：日付をカレンダーで見る／キャラで年表を絞る
+function showDate(dateStr) {
+  const [y, m] = String(dateStr).split('-').map(Number);
+  setTab('events');
+  if (y && m) showOnCalendar(y, m);
+}
+function focusChar(id) {
+  F.char = id;
+  setTab('events');
+}
+
+views.events = {
+  render, refresh, titleOf: eventTitle, detail, menu, add: chooseAdd, addLabel: '年表に追加',
+  showOnCalendar: showDate, focusChar,
+};

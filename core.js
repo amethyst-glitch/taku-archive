@@ -1,0 +1,819 @@
+// 各タブで共通の仕組み：状態、画面遷移、自動保存、入力欄、履歴、ダイアログ
+import { CONFIG } from './config.js';
+import { h, $, splitTags, fmtDate, fmtDateTime, store, toast } from './util.js';
+
+export const STATUSES = ['予定', '進行中', '通過', '中断'];
+export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, { label: '大', px: 15.5 }];
+
+export const S = {
+  db: null, me: null, members: [],
+  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], latestQuotes: [],
+  tab: 'main', open: null, presence: [],
+  mode: 'view',          // 詳細画面：'view'（閲覧） / 'edit'（編集）
+};
+export const views = {};            // タブID → { render, refresh, titleOf, detail }
+export const TAB_OF = { sessions: 'scenario', characters: 'character', events: 'events', house_rules: 'rules' };
+const PREFIX = { sessions: 's', characters: 'c', events: 'e', house_rules: 'h' };
+const TABLE_OF_PREFIX = { s: 'sessions', c: 'characters', e: 'events', h: 'house_rules' };
+
+export const isEditor = () => S.me?.role === 'editor';
+export const canEdit = () => isEditor() && S.mode === 'edit';
+export const find = (table, id) => (S[table] || []).find(x => x.id === id);
+export const memberColor = name => CONFIG.memberColors?.[name] || '#a3a0b4';
+export const charColor = c => c?.color || memberColor(c?.owner);
+
+export function visLabel(v) {
+  if (v === 'all') return '全員';
+  if (v === 'members') return '編集者のみ';
+  return `${v}のみ`;
+}
+export const memberOptions = () => [{ value: '', label: '—' }, ...S.members.map(m => ({ value: m, label: m }))];
+export const visOptions = () => [
+  { value: 'all', label: '全員（閲覧リンクの人も）' }, { value: 'members', label: '編集者のみ' },
+  ...S.members.map(m => ({ value: m, label: `${m}のみ` }))];
+
+export function getPath(o, path) { return path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o); }
+function setPath(o, keys, v) {
+  let cur = o;
+  for (const k of keys.slice(0, -1)) { if (typeof cur[k] !== 'object' || cur[k] == null) cur[k] = {}; cur = cur[k]; }
+  cur[keys.at(-1)] = v;
+}
+
+export function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function updatedText(e) {
+  return e?.updated_at ? `最終更新 ${fmtDateTime(e.updated_at)}${e.updated_by ? '・' + e.updated_by : ''}` : '';
+}
+
+/* ---------------- アバター ---------------- */
+export function avatar(c, size = 40) {
+  const el = h('span', {
+    class: 'avatar', 'aria-hidden': 'true',
+    style: { width: size + 'px', height: size + 'px', '--c': charColor(c), fontSize: Math.round(size * 0.44) + 'px' },
+  });
+  if (c?.avatar) el.append(h('img', { src: c.avatar, alt: '' }));
+  else el.textContent = (c?.name || '？').trim().slice(0, 1) || '？';
+  return el;
+}
+
+/* ---------------- タブと画面遷移 ---------------- */
+export function setTab(t) {
+  if (S.open) { history.replaceState(null, '', location.pathname + location.search); S.open = null; renderDetail(); }
+  S.tab = t; store.set('tab', t);
+  renderTab();
+  window.scrollTo(0, 0);
+}
+
+export function renderTab() {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+  document.body.classList.toggle('home-mode', S.tab === 'main');
+  updateFab();
+  const main = $('#main');
+  if (!main) return;
+  const v = views[S.tab];
+  if (v) v.render(main);
+  else main.replaceChildren(placeholder(S.tab));
+}
+
+export function updateFab() {
+  const fab = $('#fab');
+  if (!fab) return;
+  const v = views[S.tab];
+  const show = isEditor() && S.tab !== 'main' && !!v?.add && (v.canAdd ? v.canAdd() : true);
+  fab.hidden = !show;
+  document.body.classList.toggle('has-fab', show);
+  if (show) { fab.setAttribute('aria-label', v.addLabel || '追加'); fab.title = v.addLabel || '追加'; }
+}
+
+export function refreshList() { views[S.tab]?.refresh?.(); }
+
+function placeholder(tab) {
+  const p = {
+  }[tab] || ['', ''];
+  return h('section', { class: 'placeholder' }, h('h2', {}, p[0]), h('p', {}, p[1]), h('p', { class: 'muted' }, '準備中'));
+}
+
+export function openDetail(table, id, opts = {}) {
+  flushSaves();
+  S._nextMode = opts.edit && isEditor() ? 'edit' : 'view';
+  history.replaceState({ ...(history.state || {}), tab: S.tab }, '', location.href);
+  history.pushState({ d: (history.state?.d || 0) + 1 }, '', `#${PREFIX[table]}=${id}`);
+  route();
+}
+export function closeDetail() {
+  flushSaves();
+  if ((history.state?.d || 0) > 0) history.back();
+  else { history.replaceState(null, '', location.pathname + location.search); route(); }
+}
+export function route() {
+  const m = location.hash.match(/^#([sceh])=([\w-]+)$/);
+  S.open = m ? { table: TABLE_OF_PREFIX[m[1]], id: m[2] } : null;
+  S.mode = S._nextMode || 'view';
+  S._nextMode = null;
+  const want = S.open ? TAB_OF[S.open.table] : history.state?.tab;
+  if (want && want !== S.tab) { S.tab = want; store.set('tab', want); renderTab(); }
+  S.db.setPresence(S.open ? `${S.open.table}:${S.open.id}` : null, null);
+  renderDetail();
+}
+
+export function setMode(mode) {
+  flushSaves();
+  S.mode = mode === 'edit' && isEditor() ? 'edit' : 'view';
+  renderDetail();
+}
+
+export function renderDetail() {
+  const root = $('#detail');
+  if (!root) return;
+  document.body.classList.toggle('noscroll', !!S.open);
+  if (!S.open) { root.replaceChildren(); root.dataset.key = ''; return; }
+  const { table, id } = S.open;
+  const key = `${table}:${id}:${S.mode}`;
+  const keepScroll = root.dataset.key === key ? root.querySelector('.overlay')?.scrollTop : 0;
+  const ent = find(table, id);
+  const v = views[TAB_OF[table]];
+  const editing = canEdit();
+  const head = h('div', { class: 'sheet-head' },
+    h('button', { class: 'btn ghost', type: 'button', onclick: closeDetail }, '← 戻る'),
+    ent && h('div', { class: 'sheet-title-wrap' },
+      h('div', { id: 'detail-title', class: 'sheet-title' }, v.titleOf(ent)),
+      h('div', { id: 'detail-updated', class: 'muted small' }, updatedText(ent)),
+      h('div', { id: 'detail-presence', class: 'presence-note' })),
+    ent && isEditor() && h('div', { class: 'sheet-actions' },
+      editing ? h('span', { class: 'mode-badge' }, '編集中') : null,
+      h('button', { class: 'btn small ' + (editing ? 'primary' : ''), type: 'button', onclick: () => setMode(editing ? 'view' : 'edit') }, editing ? '完了' : '編集'),
+      v.menu && h('button', { class: 'btn ghost small kebab', type: 'button', 'aria-label': 'その他の操作', onclick: e => openMenu(e.currentTarget, v.menu(ent, { inDetail: true })) }, '⋯')));
+  const body = ent
+    ? h('div', { class: 'detail-grid' + (editing ? ' editing' : ' viewing') }, v.detail(ent))
+    : h('p', { class: 'muted pad' }, '見つかりません（削除されたか、公開範囲の外です）。');
+  // 閲覧モードでは、中身のない欄やセクションを隠してすっきり見せる
+  if (ent && !editing) {
+    body.querySelectorAll('.two, .three, .two-wide, .stat-grid').forEach(g => { if (!g.children.length) g.remove(); });
+    body.querySelectorAll('.section').forEach(sec => {
+      if (sec.dataset.keep) return;
+      if (!sec.querySelector('.vfield, .vkeep')) sec.remove();
+    });
+    body.querySelectorAll('.sub').forEach(sub => {
+      const next = sub.nextElementSibling;
+      if (!next || next.classList.contains('sub')) sub.remove();
+    });
+    if (!body.children.length) body.append(h('p', { class: 'muted pad' }, 'まだ何も入力されていません。右上の「編集」から書き込めます。'));
+  }
+  const sheet = h('article', { class: 'sheet' }, h('div', { class: 'sheet-grip', 'aria-hidden': 'true' }), head, body);
+  const overlay = h('div', { class: 'overlay', onclick: e => { if (e.target === e.currentTarget) closeDetail(); } }, sheet);
+  root.replaceChildren(overlay);
+  root.dataset.key = key;
+  if (keepScroll) overlay.scrollTop = keepScroll;
+  enableSwipeClose(overlay, sheet);
+  sheet.querySelectorAll('textarea').forEach(autoGrow);
+  paintPresence();
+}
+
+// いちばん上までスクロールした状態で下にスワイプすると閉じる
+function enableSwipeClose(overlay, sheet) {
+  let y0 = null, dy = 0, active = false;
+  const reset = () => {
+    sheet.style.transition = 'transform .2s ease';
+    sheet.style.transform = '';
+    overlay.style.backgroundColor = '';
+  };
+  overlay.addEventListener('touchstart', e => {
+    y0 = null; active = false; dy = 0;
+    if (e.touches.length !== 1 || overlay.scrollTop > 0) return;
+    if (document.getElementById('ask') || document.querySelector('#modal .overlay')) return;
+    const ta = e.target.closest?.('textarea, select');
+    if (ta && ta === document.activeElement) return;
+    y0 = e.touches[0].clientY;
+  }, { passive: true });
+  overlay.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!active) {
+      if (dy < -4 || overlay.scrollTop > 0) { y0 = null; return; }
+      if (dy < 10) return;
+      active = true;
+    }
+    e.preventDefault();
+    const d = Math.max(0, dy - 10);
+    sheet.style.transition = 'none';
+    sheet.style.transform = `translateY(${d}px)`;
+    overlay.style.backgroundColor = `rgba(40, 25, 50, ${Math.max(0, 0.38 - d / 700).toFixed(3)})`;
+  }, { passive: false });
+  const end = () => {
+    if (!active) { y0 = null; return; }
+    active = false; y0 = null;
+    if (dy > 120) {
+      sheet.style.transition = 'transform .18s ease-in';
+      sheet.style.transform = 'translateY(100vh)';
+      setTimeout(closeDetail, 170);
+    } else reset();
+  };
+  overlay.addEventListener('touchend', end);
+  overlay.addEventListener('touchcancel', () => { if (active) { active = false; y0 = null; reset(); } });
+}
+
+/* ---------------- 自動保存 ---------------- */
+const pending = {};   // "table:id" → { 列: 値 }
+const mergeKeys = {}; // "table:id" → { 列: Set(中のキー) }  … coc / emo / extra はキー単位で保存する
+const MERGE_COLS = ['coc', 'emo', 'extra'];
+let saveTimer = null, saving = false;
+
+export const pendingFor = (table, id) => pending[`${table}:${id}`];
+export const hasPending = () => Object.keys(pending).length > 0;
+
+export function queueSave(table, id, key, v) {
+  (pending[`${table}:${id}`] ||= {})[key] = v;
+  const e = find(table, id);
+  if (e) e[key] = v;
+  setSaveStatus('saving');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSaves, 700);
+}
+
+// "coc.STR" のような入れ子の項目も、親の列ごと保存する
+export function savePath(table, id, path, v) {
+  const [top, ...rest] = path.split('.');
+  if (!rest.length) return queueSave(table, id, top, v);
+  const obj = structuredClone(find(table, id)?.[top] || {});
+  setPath(obj, rest, v);
+  if (MERGE_COLS.includes(top)) ((mergeKeys[`${table}:${id}`] ||= {})[top] ||= new Set()).add(rest[0]);
+  queueSave(table, id, top, obj);
+}
+
+export async function flushSaves() {
+  clearTimeout(saveTimer);
+  if (saving) { saveTimer = setTimeout(flushSaves, 300); return; }
+  const keys = Object.keys(pending);
+  if (!keys.length) return;
+  saving = true;
+  let failed = false;
+  for (const k of keys) {
+    const patch = pending[k];
+    const mk = mergeKeys[k];
+    delete pending[k]; delete mergeKeys[k];
+    const [table, id] = k.split(':');
+    const plain = { ...patch };
+    const merges = [];
+    for (const [col, keys] of Object.entries(mk || {})) {
+      if (plain[col] === undefined) continue;
+      const part = {};
+      for (const kk of keys) part[kk] = plain[col][kk] ?? null;
+      merges.push([col, part]);
+      delete plain[col];
+    }
+    try {
+      if (Object.keys(plain).length) await S.db.update(table, id, plain);
+      for (const [col, part] of merges) await S.db.mergeJson(table, id, col, part);
+    } catch (e) {
+      failed = true; console.error(e);
+      pending[k] = { ...patch, ...(pending[k] || {}) };
+      const cur = (mergeKeys[k] ||= {});
+      for (const [col, keys] of Object.entries(mk || {})) for (const kk of keys) (cur[col] ||= new Set()).add(kk);
+      setSaveStatus('error');
+    }
+  }
+  saving = false;
+  if (failed) { saveTimer = setTimeout(flushSaves, 4000); return; }
+  if (!hasPending()) {
+    setSaveStatus('saved');
+    const e = S.open && find(S.open.table, S.open.id);
+    if (e) { e.updated_at = new Date().toISOString(); e.updated_by = S.me.name; const u = $('#detail-updated'); if (u) u.textContent = updatedText(e); }
+  }
+  refreshList();
+}
+
+export function setSaveStatus(st) {
+  const el = $('#save-status');
+  if (!el) return;
+  el.dataset.state = st;
+  el.textContent = { saving: '保存中…', saved: '保存済み ✓', error: '保存に失敗（再試行します）' }[st] || '';
+}
+
+/* ---------------- 入力欄 ---------------- */
+export function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.max(el.scrollHeight + 2, 40) + 'px';
+}
+function setVal(el, v) {
+  if (el.dataset.type === 'tags') el.value = (v || []).join('、');
+  else el.value = v ?? '';
+}
+function readVal(el) {
+  const t = el.dataset.type;
+  if (t === 'tags') return splitTags(el.value);
+  if (t === 'date') return el.value || null;
+  if (t === 'int') { const n = parseInt(el.value.replace(/[^\d-]/g, ''), 10); return Number.isFinite(n) ? n : null; }
+  return el.value;
+}
+
+// type: text / textarea / select / url / date / tags / num（数字の文字列） / int（整数の列） / color
+// 閲覧モードの表示（値が空なら何も出さない）
+export function viewValue(label, value, { long = false, wide = false } = {}) {
+  if (value == null || value === '' || (Array.isArray(value) && !value.length)) return null;
+  return h('div', { class: 'vfield' + (long ? ' long' : '') + (wide ? ' wide' : '') },
+    h('span', { class: 'label' }, label), h('div', { class: 'vval' }, value));
+}
+function viewField(path, label, type, v, opt) {
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return null;
+  let out;
+  if (type === 'tags') out = h('span', { class: 'chips' }, v.map(t => h('span', { class: 'chip' }, t)));
+  else if (type === 'select') {
+    const o = (opt.options || []).find(x => (typeof x === 'string' ? x : x.value) === v);
+    out = o ? (typeof o === 'string' ? o : o.label) : v;
+  } else if (type === 'url') out = h('a', { href: v, target: '_blank', rel: 'noopener noreferrer', class: 'vlink' }, v.replace(/^https?:\/\//, ''));
+  else if (type === 'date') out = fmtDate(v);
+  else if (type === 'color') out = h('span', { class: 'swatch', style: { background: v } });
+  else out = String(v);
+  return h('div', { class: 'vfield' + (type === 'textarea' ? ' long' : '') + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
+    h('span', { class: 'label' }, label), h('div', { class: 'vval' }, out));
+}
+
+export function field(table, ent, path, label, type = 'text', opt = {}) {
+  if (!canEdit()) return viewField(path, label, type, getPath(ent, path), opt);
+  let input;
+  const base = { id: `f-${path.replace(/\./g, '-')}`, dataset: { field: path, type } };
+  if (type === 'textarea') {
+    input = h('textarea', { ...base, rows: opt.rows || 2, placeholder: opt.ph || '' });
+    input.addEventListener('input', () => autoGrow(input));
+  } else if (type === 'select') {
+    input = h('select', base, opt.options.map(o => typeof o === 'string' ? h('option', { value: o }, o) : h('option', { value: o.value }, o.label)));
+  } else {
+    input = h('input', {
+      ...base, type: ['tags', 'num', 'int'].includes(type) ? 'text' : type,
+      placeholder: opt.ph || (type === 'tags' ? '「、」区切りで複数' : ''),
+      inputmode: type === 'url' ? 'url' : ['num', 'int'].includes(type) ? 'numeric' : null, autocomplete: 'off',
+    });
+  }
+  const cur = getPath(ent, path);
+  setVal(input, type === 'color' ? (cur || '#c9b8e8') : cur);
+  let link = null;
+  if (type === 'url') link = h('a', { class: 'btn small open-link', href: cur || '#', target: '_blank', rel: 'noopener noreferrer', hidden: !cur }, '開く');
+  input.addEventListener('input', async () => {
+    let v = readVal(input);
+    if (opt.emptyNull && v === '') v = null;
+    if (opt.beforeSave && !(await opt.beforeSave(v, input))) return;
+    savePath(table, ent.id, path, v);
+    opt.onInput?.(v);
+    if (link) { link.href = v || '#'; link.hidden = !v; }
+  });
+  input.addEventListener('focus', () => S.db.setPresence(`${table}:${ent.id}`, path));
+  input.addEventListener('blur', () => S.db.setPresence(`${table}:${ent.id}`, null));
+  return h('label', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
+    h('span', { class: 'label' }, label),
+    link ? h('div', { class: 'url-row' }, input, link) : input);
+}
+
+export function visibilityField(table, ent) {
+  if (!canEdit() && (ent.visibility || 'all') === 'all') return null;
+  return field(table, ent, 'visibility', '公開範囲', 'select', {
+    options: visOptions(),
+    beforeSave: async (v, input) => {
+      if (['all', 'members', S.me.name].includes(v)) return true;
+      if (!(await ask(`「${v}のみ」にすると、あなた（${S.me.name}）からは見えなくなり、編集もできなくなります。よろしいですか？`))) {
+        input.value = find(table, ent.id)?.visibility || 'all';
+        return false;
+      }
+      queueSave(table, ent.id, 'visibility', v);
+      await flushSaves();
+      S[table] = S[table].filter(x => x.id !== ent.id);
+      closeDetail(); refreshList();
+      toast(`${v}だけが見られるようにしました`);
+      return false;
+    },
+  });
+}
+
+// 日付を何個でも追加できる欄
+export function datesField(table, ent, path, label) {
+  if (!canEdit()) {
+    const d = [...(getPath(ent, path) || [])].filter(Boolean).sort();
+    return viewValue(label.replace(/（.*）/, ''), d.map(fmtDate).join('、'));
+  }
+  const ro = !isEditor();
+  let vals = [...(getPath(ent, path) || [])];
+  const list = h('div', { class: 'dates' });
+  const commit = () => savePath(table, ent.id, path, vals.filter(Boolean).sort());
+  const draw = () => {
+    list.replaceChildren(...vals.map((v, i) => h('div', { class: 'date-row' },
+      h('input', { type: 'date', value: v, disabled: ro, 'aria-label': `${label}${i + 1}`, oninput: e => { vals[i] = e.target.value; commit(); } }),
+      !ro && h('button', { class: 'btn ghost small', type: 'button', 'aria-label': '削除', onclick: () => { vals.splice(i, 1); commit(); draw(); } }, '×'))));
+    if (!vals.length) list.append(h('span', { class: 'muted small' }, '未定'));
+  };
+  draw();
+  const box = h('div', { class: 'field', dataset: { field: path, type: 'dates', key: path } },
+    h('span', { class: 'label' }, label), list,
+    !ro && h('button', { class: 'btn small', type: 'button', onclick: () => { vals.push(localToday()); commit(); draw(); } }, '＋ 日付を追加'));
+  box._sync = nv => { if (box.contains(document.activeElement)) return; vals = [...(nv || [])]; draw(); };
+  return box;
+}
+
+// 「名前＋値」の行を増やせる欄（技能など）
+export function listField(table, ent, path, label, { namePh = '名前', valuePh = '値' } = {}) {
+  if (!canEdit()) {
+    const rows = (getPath(ent, path) || []).filter(r => r.name || r.value);
+    return viewValue(label, rows.length ? h('div', { class: 'vkv' }, rows.map(r => h('span', { class: 'vkv-row' }, h('span', {}, r.name), h('b', {}, r.value)))) : null, { wide: true });
+  }
+  const ro = !isEditor();
+  let rows = structuredClone(getPath(ent, path) || []);
+  const list = h('div', { class: 'kv-list' });
+  const commit = () => savePath(table, ent.id, path, rows.filter(r => r.name || r.value));
+  const draw = () => {
+    list.replaceChildren(...rows.map((r, i) => h('div', { class: 'kv-row' },
+      h('input', { value: r.name || '', placeholder: namePh, disabled: ro, 'aria-label': namePh, oninput: e => { rows[i].name = e.target.value; commit(); } }),
+      h('input', { value: r.value || '', placeholder: valuePh, inputmode: 'numeric', disabled: ro, 'aria-label': valuePh, oninput: e => { rows[i].value = e.target.value; commit(); } }),
+      !ro && h('button', { class: 'btn ghost small', type: 'button', 'aria-label': '削除', onclick: () => { rows.splice(i, 1); commit(); draw(); } }, '×'))));
+    if (!rows.length) list.append(h('span', { class: 'muted small' }, 'まだありません'));
+  };
+  draw();
+  const box = h('div', { class: 'field', dataset: { field: path, type: 'list', key: path } },
+    h('span', { class: 'label' }, label), list,
+    !ro && h('button', {
+      class: 'btn small', type: 'button',
+      onclick: () => { rows.push({ name: '', value: '' }); draw(); list.querySelector('.kv-row:last-child input')?.focus(); },
+    }, '＋ 追加'));
+  box._sync = nv => { if (box.contains(document.activeElement)) return; rows = structuredClone(nv || []); draw(); };
+  return box;
+}
+
+// 複数選べるボタン型の欄（ジャンルなど）
+export function chipsField(table, ent, path, label, options) {
+  if (!canEdit()) {
+    const cur = getPath(ent, path) || [];
+    return viewValue(label.replace(/（.*）/, ''), cur.length ? h('span', { class: 'chips' }, cur.map(o => h('span', { class: 'badge genre' }, o))) : null);
+  }
+  const box = h('div', { class: 'field', dataset: { field: path, type: 'chips', key: path } });
+  const wrap = h('div', { class: 'toggle-chips' });
+  const draw = () => {
+    const cur = getPath(find(table, ent.id) || ent, path) || [];
+    const all = [...options, ...cur.filter(v => !options.includes(v))];
+    wrap.replaceChildren(...all.map(o => h('button', {
+      class: 'tchip' + (cur.includes(o) ? ' on' : ''), type: 'button', 'aria-pressed': String(cur.includes(o)),
+      onclick: () => {
+        const now = getPath(find(table, ent.id) || ent, path) || [];
+        savePath(table, ent.id, path, now.includes(o) ? now.filter(x => x !== o) : [...now, o]);
+        draw();
+      },
+    }, o)));
+  };
+  draw();
+  box.append(h('span', { class: 'label' }, label), wrap);
+  box._sync = () => draw();
+  return box;
+}
+
+// キャラクターを選ぶ欄（シナリオの登場PC/NPC）
+export function pickerField(table, ent, path, label, kind) {
+  if (!canEdit()) {
+    const ids = find(table, ent.id)?.[path] || ent[path] || [];
+    if (!ids.length) return null;
+    return viewValue(label, h('span', { class: 'chips' }, ids.map(id => {
+      const c = find('characters', id);
+      return h('button', { class: 'pchip', type: 'button', onclick: () => c && openDetail('characters', id), disabled: !c },
+        avatar(c, 22), c ? (c.name || '（名前未設定）') : '（非公開のキャラ）');
+    })), { wide: true });
+  }
+  const chips = h('div', { class: 'chips' });
+  const draw = () => {
+    const ids = find(table, ent.id)?.[path] || [];
+    chips.replaceChildren(...ids.map(id => {
+      const c = find('characters', id);
+      return h('button', { class: 'pchip', type: 'button', onclick: () => c && openDetail('characters', id), disabled: !c },
+        avatar(c, 22), c ? (c.name || '（名前未設定）') : '（非公開のキャラ）');
+    }));
+    if (!ids.length) chips.append(h('span', { class: 'muted small' }, '未選択'));
+  };
+  draw();
+  const box = h('div', { class: 'field picker', dataset: { field: path, type: 'picker', key: path, picker: '1' } },
+    h('span', { class: 'label' }, label), chips,
+    isEditor() && h('button', { class: 'btn small', type: 'button', onclick: () => openPicker(table, ent.id, path, kind, draw) }, kind === 'all' ? '＋ キャラを選ぶ' : `＋ ${kind}を選ぶ`));
+  box._sync = () => draw();
+  box._redraw = draw;
+  return box;
+}
+
+function openPicker(table, id, path, kind, redraw) {
+  const selected = () => new Set(find(table, id)?.[path] || []);
+  const start = selected();
+  let order = S.characters.filter(c => kind === 'all' || c.kind === kind || start.has(c.id))
+    .sort((a, b) => (start.has(b.id) - start.has(a.id)) || (a.kana || a.name).localeCompare(b.kana || b.name, 'ja'));
+  let q = '';
+  const listBox = h('div', { class: 'pick-list' });
+  const toggle = (cid, on) => {
+    const arr = [...(find(table, id)?.[path] || [])].filter(x => x !== cid);
+    if (on) arr.push(cid);
+    queueSave(table, id, path, arr);
+    redraw();
+  };
+  const draw = () => {
+    const sel = selected();
+    const items = order.filter(c => !q || `${c.name} ${c.kana} ${c.nickname}`.toLowerCase().includes(q));
+    listBox.replaceChildren(...items.map(c => h('label', { class: 'pick-row' },
+      h('input', { type: 'checkbox', checked: sel.has(c.id), onchange: e => toggle(c.id, e.target.checked) }),
+      avatar(c, 30),
+      h('span', { class: 'pick-name' }, c.name || '（名前未設定）', c.kana && h('small', { class: 'muted' }, c.kana)),
+      c.owner && h('span', { class: 'badge kp', style: { '--c': memberColor(c.owner) } }, c.owner))));
+    if (!items.length) listBox.append(h('p', { class: 'muted small' }, q ? '見つかりません' : 'まだキャラクターがいません'));
+  };
+  draw();
+  const newKind = kind === 'all' ? 'NPC' : kind;
+  const nameIn = h('input', { placeholder: `新しい${newKind}の名前`, 'aria-label': `新しい${newKind}の名前` });
+  openModal(kind === 'all' ? 'キャラを選ぶ' : `${kind}を選ぶ`,
+    h('input', { type: 'search', placeholder: '名前・読みで検索', oninput: e => { q = e.target.value.trim().toLowerCase(); draw(); } }),
+    listBox,
+    h('form', {
+      class: 'quick-add',
+      onsubmit: async e => {
+        e.preventDefault();
+        const name = nameIn.value.trim();
+        if (!name) return;
+        try {
+          const c = await S.db.create('characters', { kind: newKind, name, owner: newKind === 'PC' ? S.me.name : '' });
+          S.characters.push(c); order = [c, ...order]; nameIn.value = '';
+          toggle(c.id, true); draw();
+          toast(`${name} を作成して追加しました`);
+        } catch (err) { toast('作成できませんでした：' + err.message); }
+      },
+    }, nameIn, h('button', { class: 'btn small', type: 'submit' }, '作成して追加')));
+}
+
+/* ---------------- 開いている画面への反映 ---------------- */
+export function syncDetail(table, ent) {
+  const root = $('#detail');
+  if (!root || S.open?.table !== table || S.open.id !== ent.id) return;
+  if (!canEdit()) { renderDetail(); return; }
+  const p = pendingFor(table, ent.id) || {};
+  for (const el of root.querySelectorAll('[data-field]')) {
+    const path = el.dataset.field;
+    if (p[path.split('.')[0]] !== undefined) continue;
+    if (el._sync) { el._sync(getPath(ent, path)); continue; }
+    if (el === document.activeElement) continue;
+    setVal(el, el.dataset.type === 'color' ? (getPath(ent, path) || '#c9b8e8') : getPath(ent, path));
+    if (el.tagName === 'TEXTAREA') autoGrow(el);
+    if (el.dataset.type === 'url') {
+      const a = el.parentElement.querySelector('.open-link');
+      if (a) { a.href = el.value || '#'; a.hidden = !el.value; }
+    }
+  }
+  const t = $('#detail-title');
+  if (t) t.textContent = views[TAB_OF[table]].titleOf(ent);
+  const u = $('#detail-updated');
+  if (u) u.textContent = updatedText(ent);
+}
+
+/* ---------------- 同時に開いている人の表示 ---------------- */
+export function paintPresence() {
+  document.querySelectorAll('.card[data-key]').forEach(c => {
+    const who = [...new Set(S.presence.filter(p => p.target === c.dataset.key).map(p => p.name))];
+    const el = c.querySelector('.card-presence');
+    if (el) el.textContent = who.length ? `● ${who.join('・')} が開いています` : '';
+  });
+  const openKey = S.open && `${S.open.table}:${S.open.id}`;
+  const note = $('#detail-presence');
+  if (note) {
+    const who = [...new Set(S.presence.filter(p => p.target === openKey).map(p => p.name))];
+    note.textContent = who.length ? `● ${who.join('・')} も開いています` : '';
+  }
+  document.querySelectorAll('#detail .field[data-key]').forEach(f => {
+    const p = S.presence.find(p => p.target === openKey && p.field === f.dataset.key);
+    f.classList.toggle('busy', !!p);
+    if (p) { f.dataset.who = `${p.name} が入力中`; f.style.setProperty('--c', memberColor(p.name)); }
+  });
+}
+
+/* ---------------- 履歴・ゴミ箱（⑥） ---------------- */
+export function historySection(table, ent, labels) {
+  const list = h('div', { class: 'history-list' }, h('p', { class: 'muted small' }, '読み込み中…'));
+  const det = h('details', { class: 'section wide history', ontoggle: () => { if (det.open) loadHistory(table, ent.id, list, labels); } },
+    h('summary', {}, h('span', {}, '変更履歴・元に戻す'), h('span', { class: 'muted small' }, 'タップで表示')), list);
+  return det;
+}
+
+const diffKeys = (a, b, labels) => Object.keys(labels).filter(k => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null));
+
+async function loadHistory(table, id, list, labels) {
+  let entries, kids = [];
+  try {
+    entries = (await S.db.history(id)).filter(e => e.table_name === table);
+    if (table === 'sessions') kids = await S.db.deletedChildren(id);
+  } catch (e) { list.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
+  const rows = entries.map((e, i) => {
+    const prev = entries[i + 1];
+    const changed = prev ? diffKeys(prev.snapshot, e.snapshot, labels) : [];
+    const op = { INSERT: '作成', UPDATE: '編集', DELETE: '削除' }[e.op];
+    return h('div', { class: 'hist-item' },
+      h('div', {}, h('b', {}, fmtDateTime(e.changed_at)), ' ', h('span', { class: 'who', style: { '--c': memberColor(e.changed_by) } }, e.changed_by || ''), ' ', op, i === 0 ? '（現在）' : ''),
+      changed.length > 0 && h('div', { class: 'muted small' }, changed.map(k => labels[k]).join('、') + ' を変更'),
+      i > 0 && isEditor() && h('button', { class: 'btn small', type: 'button', onclick: () => restoreEntry(e, 'この時点の内容に戻しますか？\n（今の内容も履歴に残るので、また戻せます）') }, 'この時点に戻す'));
+  });
+  const kidRows = kids.map(e => h('div', { class: 'hist-item' },
+    h('div', {}, h('b', {}, fmtDateTime(e.changed_at)), ' ', e.changed_by || '', ' が削除：',
+      e.table_name === 'quotes' ? `${e.snapshot.kind}「${(e.snapshot.body || '').slice(0, 30)}」` : `ファイル ${e.snapshot.name}`),
+    h('button', { class: 'btn small', type: 'button', onclick: () => restoreEntry(e, '元に戻しますか？') }, '元に戻す')));
+  list.replaceChildren(
+    ...(rows.length ? rows : [h('p', { class: 'muted small' }, '履歴はまだありません')]),
+    ...(kidRows.length ? [h('h3', { class: 'sub' }, '削除した名台詞・ファイル'), ...kidRows] : []),
+    h('p', { class: 'muted small' }, '同じ人が5分以内に続けて編集した内容は1件にまとめて記録されます。'));
+}
+
+export async function reloadTable(table) {
+  const list = await S.db.list(table);
+  S[table] = list.map(r => ({ ...r, ...(pendingFor(table, r.id) || {}) }));
+}
+
+async function restoreEntry(e, msg) {
+  if (!(await ask(msg))) return;
+  try {
+    await flushSaves();
+    await S.db.restore(e);
+    await Promise.all(['sessions', 'characters', 'events', 'house_rules'].map(reloadTable));
+    refreshList(); renderDetail();
+    toast('元に戻しました');
+  } catch (err) { toast('戻せませんでした：' + err.message); }
+}
+
+export async function deleteEntity(table, ent, name) {
+  if (!(await ask(`「${name}」をゴミ箱に移しますか？\n（ゴミ箱からいつでも戻せます）`, 'ゴミ箱へ'))) return;
+  try {
+    await flushSaves();
+    await S.db.remove(table, ent.id);
+    S[table] = S[table].filter(x => x.id !== ent.id);
+    if (S.open?.table === table && S.open.id === ent.id) closeDetail();
+    refreshList();
+    toast('ゴミ箱に移しました');
+  } catch (e) { toast('削除できませんでした：' + e.message); }
+}
+
+export async function openTrash(table, nameOf, onRestored) {
+  let entries;
+  try { entries = await S.db.trash(table); } catch (e) { toast(e.message); return; }
+  const alive = new Set(S[table].map(x => x.id));
+  const seen = new Set();
+  const items = entries.filter(e => !alive.has(e.row_id) && !seen.has(e.row_id) && seen.add(e.row_id));
+  const close = openModal('ゴミ箱', items.length ? items.map(e => h('div', { class: 'hist-item' },
+    h('b', {}, nameOf(e.snapshot)),
+    h('div', { class: 'muted small' }, `${fmtDateTime(e.changed_at)} ${e.changed_by || ''} が削除`),
+    h('button', {
+      class: 'btn small', type: 'button',
+      onclick: async () => {
+        try { await S.db.restore(e); await reloadTable(table); refreshList(); close(); onRestored?.(); toast('元に戻しました'); }
+        catch (err) { toast('戻せませんでした：' + err.message); }
+      },
+    }, '元に戻す'))) : h('p', { class: 'muted' }, 'ゴミ箱は空です'));
+}
+
+/* ---------------- ⋯ メニュー ---------------- */
+// items: [{ label, onClick, disabled, danger }] / 区切りは 'sep'
+export function openMenu(anchor, items) {
+  closeMenu();
+  const menu = h('div', { class: 'ctx-menu', role: 'menu' },
+    items.filter(Boolean).map(it => it === 'sep' ? h('div', { class: 'ctx-sep' }) : h('button', {
+      class: 'ctx-item' + (it.danger ? ' danger' : ''), type: 'button', role: 'menuitem', disabled: !!it.disabled,
+      onclick: e => { e.stopPropagation(); closeMenu(); it.onClick?.(); },
+    }, it.label)));
+  const layer = h('div', { class: 'ctx-layer', onclick: e => { e.stopPropagation(); closeMenu(); } });
+  document.body.append(layer, menu);
+  const r = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  let left = Math.min(r.right - mw, innerWidth - mw - 8);
+  left = Math.max(8, left);
+  let top = r.bottom + 4;
+  if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+  menu.querySelector('.ctx-item:not(:disabled)')?.focus();
+  menu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor.focus(); } });
+}
+export function closeMenu() { document.querySelectorAll('.ctx-menu, .ctx-layer').forEach(el => el.remove()); }
+
+// カード右上の「⋯」ボタン
+export function kebab(itemsFn) {
+  if (!isEditor()) return null;
+  return h('button', {
+    class: 'card-menu', type: 'button', 'aria-label': 'その他の操作',
+    onclick: e => { e.stopPropagation(); openMenu(e.currentTarget, itemsFn()); },
+    onkeydown: e => e.stopPropagation(),
+  }, '⋯');
+}
+
+// 一覧の中で ↑ / ↓ に動かす（手動の並び順）
+export function moveInList(table, list, id, dir) {
+  const i = list.findIndex(x => x.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  const arr = [...list];
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  arr.forEach((x, n) => { const p = (n + 1) * 10; if (x.position !== p) queueSave(table, x.id, 'position', p); });
+  refreshList();
+}
+export const byPosition = (a, b) => ((a.position ?? 1e9) - (b.position ?? 1e9)) || String(b.created_at).localeCompare(String(a.created_at));
+
+// 複製
+export async function duplicate(table, ent, rename) {
+  const copy = structuredClone(ent);
+  for (const k of ['id', 'created_at', 'updated_at', 'updated_by']) delete copy[k];
+  Object.assign(copy, rename(copy));
+  try {
+    const n = await S.db.create(table, copy);
+    S[table].push(n);
+    refreshList();
+    toast('複製しました');
+    openDetail(table, n.id, { edit: true });
+  } catch (e) { toast('複製できませんでした：' + e.message); }
+}
+
+/* ---------------- 左から出るドロワー（絞り込み） ---------------- */
+export function openDrawer(title, ...content) {
+  closeDrawer();
+  const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'drawer-head' }, h('h2', {}, title), h('button', { class: 'btn ghost small', type: 'button', onclick: closeDrawer }, '閉じる')),
+    h('div', { class: 'drawer-body' }, content));
+  const shade = h('div', { class: 'drawer-shade', onclick: closeDrawer });
+  document.body.append(shade, panel);
+  requestAnimationFrame(() => { shade.classList.add('open'); panel.classList.add('open'); });
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeDrawer(); } });
+  // 左にスワイプで閉じる
+  let x0 = null;
+  panel.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  panel.addEventListener('touchend', e => { if (x0 != null && x0 - e.changedTouches[0].clientX > 70) closeDrawer(); x0 = null; });
+  panel.querySelector('select, input, button.tchip')?.focus({ preventScroll: true });
+}
+export function closeDrawer() {
+  document.querySelectorAll('.drawer, .drawer-shade').forEach(el => {
+    el.classList.remove('open');
+    setTimeout(() => el.remove(), 220);
+  });
+}
+export const drawerOpen = () => !!document.querySelector('.drawer.open');
+
+// 一覧の上の「☰ 絞り込み」＋検索バー
+export function topBar({ q, placeholder, onSearch, onMenu, activeCount, onClear, summary }) {
+  return h('div', { class: 'topbar' },
+    h('div', { class: 'topbar-row' },
+      h('button', { class: 'btn menu-btn', type: 'button', 'aria-label': '絞り込みとメニュー', onclick: onMenu },
+        h('span', { class: 'burger', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+        h('span', { class: 'menu-label' }, '絞り込み'),
+        h('span', { class: 'menu-count', hidden: !activeCount }, activeCount || '')),
+      h('input', { type: 'search', class: 'search', placeholder, value: q, oninput: e => onSearch(e.target.value) })),
+    h('div', { class: 'active-filters', hidden: !summary },
+      h('span', {}, summary || ''), h('button', { class: 'linklike small', type: 'button', onclick: onClear }, '解除')));
+}
+export function updateTopBar(count, summary) {
+  const c = $('.topbar .menu-count');
+  if (c) { c.textContent = count || ''; c.hidden = !count; }
+  const a = $('.topbar .active-filters');
+  if (a) { a.hidden = !summary; a.firstElementChild.textContent = summary || ''; }
+}
+
+// 大きなボタンで選ぶダイアログ（＋で何を作るか）
+export function chooser(title, options) {
+  const close = openModal(title, h('div', { class: 'choose-new' + (options.length > 2 ? ' three' : '') },
+    options.map(o => h('div', { class: 'choose-card' },
+      h('button', { class: 'choose-btn', type: 'button', onclick: () => { close(); o.onClick(); } },
+        h('b', {}, o.label), h('span', { class: 'muted small' }, o.sub)),
+      o.extra?.length > 0 && h('div', { class: 'choose-extra' }, o.extra.map(x =>
+        h('button', { class: 'tchip small', type: 'button', onclick: () => { close(); x.onClick(); } }, x.label)))))));
+  return close;
+}
+
+/* ---------------- ダイアログ ---------------- */
+export function openModal(title, ...content) {
+  const close = () => $('#modal')?.replaceChildren();
+  $('#modal').replaceChildren(h('div', { class: 'overlay modal', onclick: e => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'modal-box', role: 'dialog', 'aria-label': title },
+      h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'btn ghost', type: 'button', onclick: close }, '閉じる')),
+      h('div', { class: 'modal-body' }, content))));
+  return close;
+}
+
+// ブラウザ標準の confirm の代わり
+export function ask(message, okLabel = 'OK') {
+  return new Promise(resolve => {
+    const root = h('div', { id: 'ask' });
+    const done = v => { root.remove(); resolve(v); };
+    const ok = h('button', { class: 'btn primary', type: 'button', onclick: () => done(true) }, okLabel);
+    root.append(h('div', { class: 'overlay modal', style: { zIndex: 90 }, onclick: e => { if (e.target === e.currentTarget) done(false); } },
+      h('div', { class: 'modal-box', role: 'alertdialog', 'aria-modal': 'true' },
+        h('div', { class: 'modal-body' },
+          h('p', { style: { whiteSpace: 'pre-wrap', margin: 0 } }, message),
+          h('div', { class: 'row-actions end' },
+            h('button', { class: 'btn', type: 'button', onclick: () => done(false) }, 'キャンセル'), ok)))));
+    document.body.append(root);
+    ok.focus();
+  });
+}
+
+export async function copyShareLink() {
+  let url;
+  try { url = await S.db.shareLink(); } catch (e) { toast(e.message); return; }
+  const inp = h('input', { class: 'copybox', readonly: true, value: url, onfocus: e => e.target.select() });
+  openModal('閲覧リンク',
+    h('p', {}, 'このリンクを知っている人は、公開範囲が「全員」のシナリオ・キャラクターだけを見られます（編集はできません）。'),
+    inp,
+    h('div', { class: 'row-actions' }, h('button', {
+      class: 'btn primary', type: 'button',
+      onclick: async () => { try { await navigator.clipboard.writeText(url); toast('コピーしました'); } catch { inp.focus(); toast('長押しでコピーしてください'); } },
+    }, 'コピー')),
+    h('p', { class: 'muted small' }, 'リンクを変えたいときは README の「閲覧リンクを作り直す」を見てください。'));
+}

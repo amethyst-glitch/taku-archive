@@ -1,0 +1,287 @@
+// Others タブ：更新ログ／ふみ⇄さよのメッセージ／今後の展開メモ
+import { h, $, store, toast, fmtDateTime } from './util.js';
+import {
+  S, views, isEditor, find, memberColor, openDetail, openMenu, kebab, ask, queueSave, autoGrow,
+  updateFab, byPosition, moveInList, flushSaves, TAB_OF,
+} from './core.js';
+import { CHANGELOG } from './changelog.js';
+
+const SEGS = [['update', 'Update'], ['message', 'Message'], ['memo', 'Memo']];
+const MEMO_COLORS = [['yellow', 'きいろ'], ['pink', 'ピンク'], ['blue', 'みずいろ'], ['green', 'みどり'], ['purple', 'むらさき']];
+const O = { seg: store.get('othersSeg', 'message'), showDone: false, editing: null };
+
+/* ---------------- 未読バッジ ---------------- */
+export const unreadCount = () => isEditor()
+  ? S.messages.filter(m => m.author !== S.me.name && !(m.read_by || []).includes(S.me.name)).length : 0;
+
+export function paintUnread() {
+  const n = unreadCount();
+  const tab = document.querySelector('.tab[data-tab=others]');
+  if (tab) {
+    let b = tab.querySelector('.tab-badge');
+    if (!b) { b = h('span', { class: 'tab-badge' }); tab.append(b); }
+    b.textContent = n > 9 ? '9+' : String(n);
+    b.hidden = !n;
+  }
+  const segB = document.querySelector('.others-seg [data-seg=message] .seg-badge');
+  if (segB) { segB.textContent = n; segB.hidden = !n; }
+}
+
+/* ---------------- 画面 ---------------- */
+function render(main) {
+  if (!isEditor() && O.seg !== 'update') O.seg = 'update';
+  const segs = isEditor() ? SEGS : SEGS.slice(0, 1);
+  const seg = h('div', { class: 'seg seg-wide others-seg', role: 'tablist', 'aria-label': 'Others の種類' },
+    segs.map(([id, label]) => h('button', {
+      class: 'seg-btn' + (O.seg === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(O.seg === id), dataset: { seg: id },
+      onclick: () => { O.seg = id; store.set('othersSeg', id); render(main); updateFab(); },
+    }, label, id === 'message' ? h('span', { class: 'seg-badge', hidden: true }) : null)));
+  const body = h('div', { id: 'others-body' });
+  main.replaceChildren(h('div', { class: 'rules-seg' }, seg), body);
+  if (O.seg === 'update') renderUpdate(body);
+  else if (O.seg === 'message') renderMessages(body);
+  else renderMemos(body);
+  paintUnread();
+}
+
+function refresh() {
+  const body = $('#others-body');
+  if (!body) return;
+  if (O.seg === 'memo' && $('#memos')?.contains(document.activeElement)) return;
+  if (O.seg === 'message') drawMessages();
+  else if (O.seg === 'memo') drawMemos();
+  else if (O.seg === 'update') drawActivity();
+  paintUnread();
+}
+
+/* ================= Update ================= */
+const TABLE_LABEL = {
+  sessions: 'シナリオ', characters: 'キャラ', events: '出来事', house_rules: 'ルール', quotes: '名台詞',
+  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ',
+};
+const OP_LABEL = { INSERT: '追加', UPDATE: '編集', DELETE: '削除' };
+function nameOfSnap(t, s) {
+  if (!s) return '';
+  if (t === 'characters') return s.name || '（名前未設定）';
+  if (t === 'quotes') return `「${(s.body || '').slice(0, 24)}」`;
+  if (t === 'session_files') return s.name || '';
+  if (t === 'custom_fields') return s.label || '';
+  if (t === 'memos') return (s.body || '').slice(0, 24);
+  return s.title || '（無題）';
+}
+
+function renderUpdate(box) {
+  box.replaceChildren(h('div', { class: 'upd-grid' },
+    isEditor() && h('section', { class: 'upd-sec' }, h('h2', {}, '最近の更新'),
+      h('p', { class: 'muted small' }, '2人がこのアプリで追加・編集したものです（同じ人の5分以内の編集は1件にまとめています）。'),
+      h('ol', { id: 'activity', class: 'activity' }, h('li', { class: 'muted small' }, '読み込み中…'))),
+    h('section', { class: 'upd-sec' }, h('h2', {}, 'アプリの更新履歴'),
+      h('ol', { class: 'changelog' }, CHANGELOG.map(c => h('li', {},
+        h('div', { class: 'cl-head' }, h('span', { class: 'cl-ver' }, 'v' + c.ver), h('b', {}, c.title), h('span', { class: 'muted small' }, c.date.replace(/-/g, '/'))),
+        h('ul', {}, c.items.map(i => h('li', {}, i)))))))));
+  drawActivity();
+}
+
+async function drawActivity() {
+  const box = $('#activity');
+  if (!box) return;
+  let list;
+  try { list = await S.db.recentHistory(40); } catch (e) { box.replaceChildren(h('li', { class: 'error small' }, e.message)); return; }
+  list = list.filter(e => TABLE_LABEL[e.table_name]);
+  box.replaceChildren(...(list.length ? list.map(e => {
+    const t = e.table_name;
+    const target = TAB_OF[t] && e.op !== 'DELETE' && find(t, e.row_id);
+    const parent = !target && (t === 'quotes' || t === 'session_files') && find('sessions', e.snapshot?.session_id);
+    const open = target ? () => openDetail(t, e.row_id) : parent ? () => openDetail('sessions', parent.id) : null;
+    return h('li', { class: 'act' + (open ? ' link' : ''), onclick: open, tabindex: open ? '0' : null, onkeydown: open ? ev => { if (ev.key === 'Enter') open(); } : null },
+      h('span', { class: 'act-dot', style: { '--c': memberColor(e.changed_by) } }),
+      h('span', { class: 'act-main' },
+        h('span', {}, h('b', { class: 'who', style: { '--c': memberColor(e.changed_by) } }, e.changed_by || '？'), ' が',
+          h('span', { class: 'badge' }, TABLE_LABEL[t] || t), ' ', h('b', {}, nameOfSnap(t, e.snapshot)), ' を', OP_LABEL[e.op] || e.op),
+        h('span', { class: 'muted small' }, fmtDateTime(e.changed_at), parent ? `（『${parent.title || '（無題）'}』）` : '')));
+  }) : [h('li', { class: 'muted small' }, 'まだ更新はありません')]));
+}
+
+/* ================= Message ================= */
+function renderMessages(box) {
+  const ta = h('textarea', {
+    id: 'msg-input', rows: 1, placeholder: `${S.members.find(m => m !== S.me.name) || '相方'}へのメッセージ`,
+    oninput: () => autoGrow(ta),
+    onkeydown: e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } },
+  });
+  const send = async () => {
+    const body = ta.value.trim();
+    if (!body) return;
+    ta.value = ''; autoGrow(ta);
+    try {
+      const m = await S.db.create('messages', { body, author: S.me.name, read_by: [S.me.name] });
+      if (!S.messages.some(x => x.id === m.id)) S.messages.push(m);
+      drawMessages(true);
+    } catch (e) { ta.value = body; toast('送れませんでした：' + e.message); }
+  };
+  box.replaceChildren(
+    h('div', { id: 'pinned', class: 'pinned' }),
+    h('div', { id: 'msgs', class: 'msgs' }),
+    h('form', { class: 'composer', onsubmit: e => { e.preventDefault(); send(); } },
+      ta, h('button', { class: 'btn primary', type: 'submit', 'aria-label': '送信' }, '送信')));
+  drawMessages(true);
+}
+
+function drawMessages(scrollToEnd) {
+  const box = $('#msgs');
+  if (!box) return;
+  const list = [...S.messages].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  let lastDay = '';
+  const nodes = [];
+  for (const m of list) {
+    const day = fmtDateTime(m.created_at).split(' ')[0];
+    if (day !== lastDay) { nodes.push(h('div', { class: 'msg-day' }, day)); lastDay = day; }
+    nodes.push(bubble(m));
+  }
+  box.replaceChildren(...(nodes.length ? nodes : [h('p', { class: 'muted small empty' }, 'まだメッセージはありません。下の欄から送ってみましょう。')]));
+  const pins = list.filter(m => m.pinned);
+  $('#pinned').replaceChildren(...(pins.length ? [h('div', { class: 'pin-head muted small' }, '📌 ピン留め'),
+    ...pins.map(m => h('button', { class: 'pin-item', type: 'button', onclick: () => document.querySelector(`.bubble[data-id="${m.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
+      h('b', { class: 'who', style: { '--c': memberColor(m.author) } }, m.author), ' ', m.body.slice(0, 60)))] : []));
+  if (scrollToEnd) requestAnimationFrame(() => box.lastElementChild?.scrollIntoView({ block: 'end' }));
+  markRead();
+}
+
+function bubble(m) {
+  const mine = m.author === S.me.name;
+  const likes = m.likes || [];
+  const read = mine && (m.read_by || []).some(n => n !== S.me.name);
+  return h('div', { class: 'bubble' + (mine ? ' mine' : ''), dataset: { id: m.id }, style: { '--c': memberColor(m.author) } },
+    !mine && h('span', { class: 'b-author' }, m.author),
+    h('div', { class: 'b-body' + (m.pinned ? ' pinned-b' : '') }, m.body,
+      h('button', {
+        class: 'b-menu', type: 'button', 'aria-label': 'メッセージの操作',
+        onclick: e => openMenu(e.currentTarget, [
+          { label: m.pinned ? 'ピン留めを外す' : 'ピン留め', onClick: () => { queueSave('messages', m.id, 'pinned', !m.pinned); drawMessages(); } },
+          { label: likes.includes(S.me.name) ? 'いいねを外す' : 'いいね', onClick: () => toggleLike(m) },
+          { label: 'コピー', onClick: async () => { try { await navigator.clipboard.writeText(m.body); toast('コピーしました'); } catch { toast('コピーできませんでした'); } } },
+          mine && 'sep',
+          mine && { label: '削除', danger: true, onClick: () => removeMsg(m) },
+        ]),
+      }, '⋯')),
+    h('span', { class: 'b-meta muted' },
+      likes.length ? h('button', { class: 'b-like', type: 'button', onclick: () => toggleLike(m) }, '♥ ' + likes.length) : null,
+      fmtDateTime(m.created_at).split(' ')[1], read ? ' 既読' : ''));
+}
+
+function toggleLike(m) {
+  const likes = m.likes || [];
+  queueSave('messages', m.id, 'likes', likes.includes(S.me.name) ? likes.filter(n => n !== S.me.name) : [...likes, S.me.name]);
+  drawMessages();
+}
+
+async function removeMsg(m) {
+  if (!(await ask('このメッセージを削除しますか？', '削除'))) return;
+  try {
+    await S.db.remove('messages', m.id);
+    S.messages = S.messages.filter(x => x.id !== m.id);
+    drawMessages();
+  } catch (e) { toast('削除できませんでした：' + e.message); }
+}
+
+function markRead() {
+  if (O.seg !== 'message' || S.tab !== 'others' || document.hidden || !isEditor()) return;
+  let changed = false;
+  for (const m of S.messages) {
+    if (m.author !== S.me.name && !(m.read_by || []).includes(S.me.name)) {
+      queueSave('messages', m.id, 'read_by', [...(m.read_by || []), S.me.name]);
+      changed = true;
+    }
+  }
+  if (changed) { paintUnread(); flushSaves(); }
+}
+
+/* ================= Memo ================= */
+function renderMemos(box) {
+  box.replaceChildren(
+    h('div', { class: 'memo-bar' },
+      h('p', { class: 'muted small' }, '今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。'),
+      h('label', { class: 'fm-check' }, h('input', { type: 'checkbox', checked: O.showDone, onchange: e => { O.showDone = e.target.checked; drawMemos(); } }), '済んだメモも表示')),
+    h('div', { id: 'memos', class: 'memo-grid' }));
+  drawMemos();
+}
+
+const memoList = () => [...S.memos].sort((a, b) => (b.pinned - a.pinned) || byPosition(a, b));
+
+function drawMemos() {
+  const box = $('#memos');
+  if (!box) return;
+  const all = memoList();
+  const open = all.filter(m => !m.done);
+  const done = all.filter(m => m.done);
+  box.replaceChildren(
+    ...(open.length ? open.map(memoCard) : [h('p', { class: 'muted small empty' }, 'メモはありません。右下の「＋」から追加できます。')]),
+    ...(done.length ? [h('div', { class: 'memo-done-head muted small' }, `済 ${done.length}件`, !O.showDone ? '（「済んだメモも表示」で見られます）' : '')] : []),
+    ...(O.showDone ? done.map(memoCard) : []));
+  box.querySelectorAll('textarea').forEach(autoGrow);
+}
+
+function memoCard(m) {
+  const editing = O.editing === m.id;
+  const list = memoList().filter(x => !x.done);
+  const i = list.findIndex(x => x.id === m.id);
+  const menu = () => [
+    { label: '編集', onClick: () => { O.editing = m.id; drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); } },
+    { label: m.done ? '未完了に戻す' : '済にする', onClick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); } },
+    { label: m.pinned ? 'ピン留めを外す' : 'ピン留め', onClick: () => { queueSave('memos', m.id, 'pinned', !m.pinned); drawMemos(); } },
+    !m.done && { label: '↑ へ', disabled: i <= 0, onClick: () => { moveInList('memos', list, m.id, -1); drawMemos(); } },
+    !m.done && { label: '↓ へ', disabled: i >= list.length - 1, onClick: () => { moveInList('memos', list, m.id, 1); drawMemos(); } },
+    'sep',
+    { label: '削除', danger: true, onClick: () => removeMemo(m) },
+  ];
+  const meta = h('div', { class: 'memo-meta muted small' },
+    h('span', { class: 'who', style: { '--c': memberColor(m.author) } }, m.author || ''), ' ', fmtDateTime(m.updated_at || m.created_at));
+  if (editing) {
+    const ta = h('textarea', { rows: 3, placeholder: 'メモを書く', oninput: () => { autoGrow(ta); queueSave('memos', m.id, 'body', ta.value); } });
+    ta.value = m.body || '';
+    return h('div', { class: `memo c-${m.color || 'yellow'} editing`, dataset: { id: m.id } },
+      ta,
+      h('div', { class: 'memo-colors', role: 'group', 'aria-label': '色' }, MEMO_COLORS.map(([c, l]) => h('button', {
+        class: `mc c-${c}` + ((m.color || 'yellow') === c ? ' on' : ''), type: 'button', 'aria-label': l, title: l,
+        onclick: () => { queueSave('memos', m.id, 'color', c); drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); },
+      }))),
+      h('div', { class: 'row-actions end' }, h('button', { class: 'btn small primary', type: 'button', onclick: () => { O.editing = null; flushSaves(); drawMemos(); } }, '完了')));
+  }
+  return h('div', {
+    class: `memo c-${m.color || 'yellow'}${m.done ? ' done' : ''}${m.pinned ? ' pinned' : ''}`, dataset: { id: m.id },
+    ondblclick: () => { O.editing = m.id; drawMemos(); },
+  },
+  kebab(menu),
+  h('button', {
+    class: 'memo-check', type: 'button', 'aria-pressed': String(!!m.done), 'aria-label': m.done ? '未完了に戻す' : '済にする',
+    onclick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); },
+  }, m.done ? '✓' : ''),
+  m.pinned && h('span', { class: 'memo-pin', 'aria-hidden': 'true' }, '📌'),
+  h('p', { class: 'memo-body' }, m.body || h('span', { class: 'muted' }, '（空のメモ）')),
+  meta);
+}
+
+async function addMemo() {
+  try {
+    const min = Math.min(10, ...S.memos.map(x => x.position ?? 10));
+    const m = await S.db.create('memos', { body: '', color: 'yellow', author: S.me.name, position: min - 10 });
+    S.memos.push(m);
+    O.editing = m.id;
+    drawMemos();
+    setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30);
+  } catch (e) { toast('追加できませんでした：' + e.message); }
+}
+
+async function removeMemo(m) {
+  if (!(await ask('このメモを削除しますか？', '削除'))) return;
+  try {
+    await S.db.remove('memos', m.id);
+    S.memos = S.memos.filter(x => x.id !== m.id);
+    drawMemos();
+  } catch (e) { toast('削除できませんでした：' + e.message); }
+}
+
+views.others = {
+  render, refresh, add: addMemo, addLabel: 'メモを追加', canAdd: () => O.seg === 'memo',
+  isMessages: () => O.seg === 'message', drawMessages, markRead,
+};
