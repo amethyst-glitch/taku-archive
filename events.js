@@ -114,15 +114,16 @@ const tsOf = it => (it.type === 'birth' ? it.ref.created_at : it.ref.created_at)
 const updOf = it => it.ref.updated_at || it.ref.created_at || '';
 
 function render(main) {
-  main.replaceChildren(h('div', { class: 'ev-top' },
+  main.replaceChildren(
+    topBar({
+      q: F.q, placeholder: 'タイトル・キャラ・タグなどで検索',
+      onSearch: v => { F.q = v; refresh(); }, onMenu: openFilters, onClear: clearFilters,
+    }),
+    h('div', { class: 'ev-top' },
     h('details', { class: 'cal-wrap', open: store.get('calOpen', true), ontoggle: e => store.set('calOpen', e.target.open) },
       h('summary', {}, h('span', {}, 'カレンダー'), h('span', { id: 'cal-label', class: 'muted small' })),
       h('div', { id: 'cal' })),
     h('div', { class: 'ev-side' },
-      topBar({
-        q: F.q, placeholder: 'タイトル・キャラ・タグなどで検索',
-        onSearch: v => { F.q = v; refresh(); }, onMenu: openFilters, onClear: clearFilters,
-      }),
       h('section', { class: 'month-list', id: 'month-list' }))),
     h('p', { id: 'ev-count', class: 'muted small ev-count' }),
     h('div', { id: 'timeline', class: 'timeline' }));

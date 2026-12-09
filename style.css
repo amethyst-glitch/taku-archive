@@ -594,7 +594,7 @@ body.has-fab { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 @media (max-width: 420px) { .menu-label { display: none; } }
 .active-filters { display: flex; gap: .6rem; align-items: center; font-size: .82em; color: var(--accent); padding-left: .2rem; }
 .seg-row { margin: -.2rem 0 .8rem; }
-.ev-top .topbar { margin-bottom: 0; }
+.ev-top + .ev-count { margin-top: .2rem; }
 
 /* ===== ドロワー ===== */
 .drawer-shade { position: fixed; inset: 0; z-index: 70; background: rgba(40, 25, 50, .32); opacity: 0; transition: opacity .2s ease; }
@@ -787,3 +787,11 @@ body.has-fab { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .mc { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0,0,0,.15); cursor: pointer; padding: 0; background: var(--m); }
 .mc.c-yellow { --m: #fff4b8; } .mc.c-pink { --m: #ffd9e4; } .mc.c-blue { --m: #d8e9ff; } .mc.c-green { --m: #d9f3e2; } .mc.c-purple { --m: #e8ddff; }
 .mc.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+.act { position: relative; padding-right: 2.2rem; }
+.act-del {
+  position: absolute; right: .2rem; top: .35rem; width: 28px; height: 28px; border-radius: 50%; border: 0;
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 1em; line-height: 1;
+}
+.act-del:hover, .act-del:focus-visible { background: var(--surface-2); color: var(--danger); }
+.topbar + .ev-top { margin-top: 0; }

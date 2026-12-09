@@ -449,6 +449,10 @@ create policy history_read on public.history for select
   using (public.is_member()
          and (table_name not in ('sessions', 'characters', 'events', 'house_rules') or public.can_see(snapshot ->> 'visibility')));
 
+-- 更新ログ（Others → Update）を1件ずつ削除できるように
+drop policy if exists history_delete on public.history;
+create policy history_delete on public.history for delete using (public.is_member());
+
 -- ---------- リアルタイム反映（②） ----------
 do $$
 begin

@@ -73,7 +73,7 @@ function nameOfSnap(t, s) {
 function renderUpdate(box) {
   box.replaceChildren(h('div', { class: 'upd-grid' },
     isEditor() && h('section', { class: 'upd-sec' }, h('h2', {}, '最近の更新'),
-      h('p', { class: 'muted small' }, '2人がこのアプリで追加・編集したものです（同じ人の5分以内の編集は1件にまとめています）。'),
+      h('p', { class: 'muted small' }, '2人がこのアプリで追加・編集したものです（同じ人の5分以内の編集は1件にまとめています）。右の × で1件ずつ削除できます。'),
       h('ol', { id: 'activity', class: 'activity' }, h('li', { class: 'muted small' }, '読み込み中…'))),
     h('section', { class: 'upd-sec' }, h('h2', {}, 'アプリの更新履歴'),
       h('ol', { class: 'changelog' }, CHANGELOG.map(c => h('li', {},
@@ -93,13 +93,26 @@ async function drawActivity() {
     const target = TAB_OF[t] && e.op !== 'DELETE' && find(t, e.row_id);
     const parent = !target && (t === 'quotes' || t === 'session_files') && find('sessions', e.snapshot?.session_id);
     const open = target ? () => openDetail(t, e.row_id) : parent ? () => openDetail('sessions', parent.id) : null;
-    return h('li', { class: 'act' + (open ? ' link' : ''), onclick: open, tabindex: open ? '0' : null, onkeydown: open ? ev => { if (ev.key === 'Enter') open(); } : null },
+    return h('li', { class: 'act' + (open ? ' link' : ''), dataset: { hid: e.id }, onclick: open, tabindex: open ? '0' : null, onkeydown: open ? ev => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) open(); } : null },
+      h('button', {
+        class: 'act-del', type: 'button', 'aria-label': 'このログを削除',
+        onclick: ev => { ev.stopPropagation(); removeLog(e); },
+      }, '×'),
       h('span', { class: 'act-dot', style: { '--c': memberColor(e.changed_by) } }),
       h('span', { class: 'act-main' },
         h('span', {}, h('b', { class: 'who', style: { '--c': memberColor(e.changed_by) } }, e.changed_by || '？'), ' が',
           h('span', { class: 'badge' }, TABLE_LABEL[t] || t), ' ', h('b', {}, nameOfSnap(t, e.snapshot)), ' を', OP_LABEL[e.op] || e.op),
         h('span', { class: 'muted small' }, fmtDateTime(e.changed_at), parent ? `（『${parent.title || '（無題）'}』）` : '')));
   }) : [h('li', { class: 'muted small' }, 'まだ更新はありません')]));
+}
+
+async function removeLog(e) {
+  if (!(await ask('このログを削除しますか？\n（このログの時点に「元に戻す」ことはできなくなります。データそのものは消えません）', '削除'))) return;
+  try {
+    await S.db.deleteHistory(e.id);
+    document.querySelector(`.act[data-hid="${e.id}"]`)?.remove();
+    toast('ログを削除しました');
+  } catch (err) { toast('削除できませんでした：' + err.message); }
 }
 
 /* ================= Message ================= */

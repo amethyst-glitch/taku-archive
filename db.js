@@ -86,6 +86,7 @@ class SupaDB {
   async recentHistory(n) {
     return must(await this.sb.from('history').select('*').order('id', { ascending: false }).limit(n));
   }
+  async deleteHistory(id) { must(await this.sb.from('history').delete().eq('id', id)); }
   async trash(table) {
     return must(await this.sb.from('history').select('*')
       .eq('table_name', table).eq('op', 'DELETE').order('id', { ascending: false }).limit(50));
@@ -307,6 +308,7 @@ class DemoDB {
     return clone(this.hist.filter(h => h.op === 'DELETE' && ['quotes', 'session_files'].includes(h.table_name) && h.snapshot.session_id === sid && !alive.has(h.row_id)).reverse());
   }
   async recentHistory(n) { return clone(this.hist.slice(-n).reverse()); }
+  async deleteHistory(id) { this.hist = this.hist.filter(h => h.id !== id); }
   async trash(table) { return clone(this.hist.filter(h => h.table_name === table && h.op === 'DELETE').reverse()); }
   async restore(entry) {
     const put = (table, snap) => {

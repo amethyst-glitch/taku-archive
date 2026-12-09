@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <circle cx="256" cy="262" r="196" fill="#fdf0f4"/>
+  <g transform="translate(256 262) scale(1.1) translate(-256 -262)">
+  <!-- 表紙（うしろ） -->
+  <path d="M256 372 C206 346 150 344 104 360 L98 176 C150 160 210 164 256 190 C300 158 350 140 400 140 L414 330 C360 330 302 344 256 372 Z" fill="#f4bccd"/>
+  <!-- 左ページ -->
+  <path d="M256 186 C210 158 158 154 116 166 L120 344 C164 332 214 336 256 358 Z" fill="#ffffff" stroke="#efb3c6" stroke-width="6" stroke-linejoin="round"/>
+  <!-- 右ページ（少し持ち上がって開きかけ） -->
+  <path d="M256 186 C292 154 340 136 386 134 L398 316 C350 318 296 332 256 358 Z" fill="#fffafc" stroke="#efb3c6" stroke-width="6" stroke-linejoin="round"/>
+  <!-- ページの線 -->
+  <g stroke="#f6d3de" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M144 206 C176 198 206 202 232 214"/>
+    <path d="M144 238 C176 230 206 234 232 246"/>
+    <path d="M144 270 C176 262 206 266 232 278"/>
+    <path d="M144 302 C176 294 206 298 232 310"/>
+    <path d="M280 212 C298 199 318 191 338 187"/>
+    <path d="M282 244 C300 231 320 223 340 219"/>
+    <path d="M284 276 C302 263 322 255 342 251"/>
+  </g>
+  <!-- 中央の折り目 -->
+  <path d="M256 186 L256 358" stroke="#efb3c6" stroke-width="5" stroke-linecap="round"/>
+  <!-- しおり -->
+  <path d="M352 138 L374 136 L380 398 L366 384 L354 400 Z" fill="#e98aa8"/>
+  <path d="M352 138 L374 136 L375 160 L353 164 Z" fill="#d9718f" opacity=".55"/>
+  </g>
+</svg>
