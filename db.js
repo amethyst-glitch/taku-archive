@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 
 const viewToken = new URLSearchParams(location.search).get('view') || '';
-const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules'];
+const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links'];
 
 export async function createDB() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey) return new DemoDB();
@@ -156,6 +156,7 @@ const BLANK = {
   memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, author: '', position: null }),
   house_rules: () => ({ title: '', system: '共通', category: '進行・その他', body: '', tags: [], visibility: 'all', position: null }),
   custom_fields: () => ({ kind: 'PC', label: '', type: 'text', options: [], secret: false, sort: 0 }),
+  links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null }),
 };
 
 function seed() {
@@ -229,8 +230,15 @@ function seed() {
     memo({ author: 'さよ', body: '透の初卓、CoC6版の短編から。KPはふみ', color: 'blue', position: 20 }),
     memo({ author: 'ふみ', body: 'ココフォリアの部屋の背景画像をそろえる', color: 'yellow', done: true, position: 30 }),
   ];
+  const link = (o, i) => ({ ...BLANK.links(), id: uid(), created_at: now(), updated_at: now(), position: (i + 1) * 10, ...o });
+  const links = [
+    { title: 'ココフォリア', url: 'https://ccfolia.com/home', category: 'セッション', note: 'オンセ部屋' },
+    { title: 'キャラッシュ', url: 'https://charash.jp/', category: 'キャラシ', note: '' },
+    { title: 'いあきゃら', url: 'https://iachara.com/', category: 'キャラシ', note: '' },
+    { title: 'ログ置き場（例）', url: 'https://drive.google.com/', category: 'Googleドライブ', note: 'ココフォリアログ', visibility: 'members' },
+  ].map(link);
   return {
-    messages, memos,
+    messages, memos, links,
     house_rules,
     events,
     custom_fields: [f1, f2, f3, f4],

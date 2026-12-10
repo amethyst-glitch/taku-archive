@@ -7,7 +7,7 @@ export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, {
 
 export const S = {
   db: null, me: null, members: [],
-  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], latestQuotes: [],
+  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], latestQuotes: [],
   tab: 'main', open: null, presence: [],
   mode: 'view',          // 詳細画面：'view'（閲覧） / 'edit'（編集）
 };
@@ -81,7 +81,7 @@ export function updateFab() {
   const fab = $('#fab');
   if (!fab) return;
   const v = views[S.tab];
-  const show = isEditor() && S.tab !== 'main' && !!v?.add && (v.canAdd ? v.canAdd() : true);
+  const show = isEditor() && !!v?.add && (v.canAdd ? v.canAdd() : true);
   fab.hidden = !show;
   document.body.classList.toggle('has-fab', show);
   if (show) { fab.setAttribute('aria-label', v.addLabel || '追加'); fab.title = v.addLabel || '追加'; }
@@ -649,7 +649,7 @@ async function restoreEntry(e, msg) {
   try {
     await flushSaves();
     await S.db.restore(e);
-    await Promise.all(['sessions', 'characters', 'events', 'house_rules'].map(reloadTable));
+    await Promise.all(['sessions', 'characters', 'events', 'house_rules', 'links'].map(reloadTable));
     refreshList(); renderDetail();
     toast('元に戻しました');
   } catch (err) { toast('戻せませんでした：' + err.message); }

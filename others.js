@@ -57,7 +57,7 @@ function refresh() {
 /* ================= Update ================= */
 const TABLE_LABEL = {
   sessions: 'シナリオ', characters: 'キャラ', events: '出来事', house_rules: 'ルール', quotes: '名台詞',
-  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ',
+  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ', links: 'リンク',
 };
 const OP_LABEL = { INSERT: '追加', UPDATE: '編集', DELETE: '削除' };
 function nameOfSnap(t, s) {

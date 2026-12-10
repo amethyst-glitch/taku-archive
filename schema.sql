@@ -94,7 +94,7 @@ alter table public.sessions add column if not exists npc_ids uuid[] not null def
 create table if not exists public.characters (
   id           uuid primary key default gen_random_uuid(),
   kind         text not null default 'PC',      -- 'PC' / 'NPC'
-  genres       text[] not null default '{}',    -- ジャンル（探偵と刑事／遺書屋／過去編 など）
+  genres       text[] not null default '{}',    -- ジャンル（旧捜査一課／探偵と刑事／遺書屋 など）
   name         text not null default '',
   kana         text not null default '',
   owner        text not null default '',        -- 担当PL
@@ -501,3 +501,47 @@ end $$;
 
 -- 古い版の関数が残っていれば片付け
 drop function if exists public.touch_session();
+
+-- ---------- リンク集（Main タブ） ----------
+create table if not exists public.links (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null default '',
+  url         text not null default '',
+  category    text not null default 'ツール',
+  note        text not null default '',
+  visibility  text not null default 'all',
+  position    double precision,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  updated_by  text
+);
+
+drop trigger if exists trg_touch_link on public.links;
+create trigger trg_touch_link before insert or update on public.links
+for each row execute function public.touch_row();
+
+drop trigger if exists trg_hist_links on public.links;
+create trigger trg_hist_links after insert or update or delete on public.links
+for each row execute function public.log_history();
+
+alter table public.links enable row level security;
+drop policy if exists links_read   on public.links;
+drop policy if exists links_insert on public.links;
+drop policy if exists links_update on public.links;
+drop policy if exists links_delete on public.links;
+create policy links_read   on public.links for select using (public.can_see(visibility));
+create policy links_insert on public.links for insert with check (public.is_member());
+create policy links_update on public.links for update
+  using (public.is_member() and public.can_see(visibility)) with check (public.is_member());
+create policy links_delete on public.links for delete
+  using (public.is_member() and public.can_see(visibility));
+
+drop policy if exists history_read on public.history;
+create policy history_read on public.history for select
+  using (public.is_member()
+         and (table_name not in ('sessions', 'characters', 'events', 'house_rules', 'links') or public.can_see(snapshot ->> 'visibility')));
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.links; exception when duplicate_object then null; end;
+end $$;

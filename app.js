@@ -36,7 +36,7 @@ async function main() {
   if (S.me.role === 'none') return renderLogin();
   if (S.me.role === 'nomember') return renderNoMember();
   S.members = await S.db.members();
-  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]);
+  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]);
   const saved = store.get('tab', 'main');
   S.tab = TABS.some(t => t.id === saved) ? saved : 'main';
   renderApp();
@@ -150,7 +150,7 @@ function renderHeader() {
       class: 'user-switch', 'aria-label': 'デモ用：ログイン中の人を切り替え',
       onchange: async () => {
         await flushSaves(); S.db.setUser(sel.value); S.me.name = sel.value;
-        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]);
+        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]);
         renderTab(); route(); toast(`${sel.value} として表示中`);
       },
     }, S.members.map(m => h('option', { value: m }, m)));
@@ -206,6 +206,14 @@ function onRemote(table, ev, nw, old) {
     else if (S.tab === 'main' && !S.open) refreshList();
     paintUnread();
     if (table === 'messages' && ev === 'INSERT' && nw.author !== S.me.name && !(S.tab === 'others' && views.others.isMessages())) toast(`${nw.author} からメッセージ：${String(nw.body).slice(0, 30)}`);
+  } else if (table === 'links') {
+    if (ev === 'DELETE') S.links = S.links.filter(x => x.id !== old.id);
+    else {
+      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S.links.findIndex(x => x.id === nw.id);
+      if (i >= 0) S.links[i] = merged; else S.links.push(merged);
+    }
+    if (S.tab === 'main') refreshList();
   } else if (table === 'custom_fields') {
     if (ev === 'DELETE') S.custom_fields = S.custom_fields.filter(x => x.id !== old.id);
     else {
@@ -222,7 +230,7 @@ function onRemote(table, ev, nw, old) {
 }
 
 async function reloadAll() {
-  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), loadQuotes()]); }
+  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]); }
   catch (e) { console.error(e); return; }
   refreshList();
   paintUnread();
