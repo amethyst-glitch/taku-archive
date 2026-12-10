@@ -168,7 +168,7 @@ function seed() {
       emo_front: '慈愛', emo_back: '執着', roots: '喪失', skills: [{ name: '観察', value: '2' }, { name: '知識', value: '1' }] },
   });
   const mio = mk('characters', {
-    kind: 'PC', genres: ['探偵と刑事', '過去編'], name: '鳴海 澪', kana: 'なるみ みお', owner: 'さよ', color: '#6f9ed8', age: '26', birth_month: 3, birth_day: 2,
+    kind: 'PC', genres: ['探偵と刑事', '旧捜査一課'], name: '鳴海 澪', kana: 'なるみ みお', owner: 'さよ', color: '#6f9ed8', age: '26', birth_month: 3, birth_day: 2,
     gender: '女性', job: '灯台の保守技師', first_person: '私', personality: '口数は少ないが行動は早い。',
     coc: { edition: '6版', STR: '12', CON: '14', POW: '11', DEX: '13', APP: '10', SIZ: '12', INT: '15', EDU: '16', hp: '13', hp_max: '13', mp: '11', mp_max: '11', san: '48', san_max: '55', luck: '55', idea: '75', know: '80', mythos: '6',
       skills: [{ name: '目星', value: '75' }, { name: '機械修理', value: '70' }, { name: '水泳', value: '60' }], madness: '一時的狂気：海への恐怖（治癒済み）' },

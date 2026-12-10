@@ -5,7 +5,7 @@ export const CONFIG = {
   supabaseUrl: 'https://coeurnbnggvpiqokjnil.supabase.co',
   supabaseAnonKey: 'sb_publishable_QG5OhEH0Vk-0mOFFfYYdVg_pf2OVmQt',  // 公開してよいキーです
   // Character の「ジャンル」の選択肢。増やしたいときはここに追加するだけ
-  genres: ['探偵と刑事', '遺書屋', '過去編'],
+  genres: ['旧捜査一課', '探偵と刑事', '遺書屋'],
   memberColors: {
     'ふみ': '#d16a8a',
     'さよ': '#4f86c9',
