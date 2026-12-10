@@ -208,9 +208,10 @@ body.home-mode .main { max-width: 1180px; padding-top: .7rem; padding-bottom: 0;
 .tile-head h2 { font-size: .8em; color: var(--muted); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
 .link-board {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  display: grid; gap: .6rem; align-content: start; align-items: start; grid-template-columns: minmax(0, 1fr); padding-bottom: .2rem;
+  display: grid; gap: .6rem; align-content: start; align-items: start; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; padding-bottom: .2rem;
 }
 @media (min-width: 640px) { .link-board { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } }
+.link-board > .tile { min-height: auto; flex-shrink: 0; }
 .link-count { margin-right: auto; }
 .link-add {
   width: 1.8rem; height: 1.8rem; border-radius: 50%; border: 1px dashed var(--line); background: var(--surface-2);
@@ -236,13 +237,6 @@ body.home-mode .main { max-width: 1180px; padding-top: .7rem; padding-bottom: 0;
 .lk-form { display: grid; gap: .7rem; }
 .lk-field { display: grid; gap: .2rem; }
 .lk-field > span { font-size: .8em; color: var(--muted); }
-.t-links { flex-direction: row; padding: .45rem; gap: .45rem; flex: none; }
-.mini-tab {
-  flex: 1; display: grid; justify-items: center; gap: 0; padding: .35rem .2rem; border-radius: 14px; border: 1px dashed var(--line);
-  background: var(--surface-2); cursor: pointer; line-height: 1.35;
-}
-.mini-tab b { font-size: .9em; }
-.mini-tab span { font-size: .7em; }
 
 /* ===== 詳細シート ===== */
 .overlay {

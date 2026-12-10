@@ -1,6 +1,6 @@
-// Main タブ：ツールやドライブへのリンク集（タップでそのまま開く）＋ほかのタブへの近道
+// Main タブ：ツールやドライブへのリンク集（タップでそのまま開く）
 import { h, toast } from './util.js';
-import { S, views, setTab, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions } from './core.js';
+import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions } from './core.js';
 
 const T = 'links';
 const PRESET = ['ツール', 'Googleドライブ', 'セッション', 'キャラシ', '資料', 'その他'];
@@ -55,20 +55,6 @@ function board() {
         isEditor() ? h('button', { class: 'link-add', type: 'button', 'aria-label': `${c}にリンクを追加`, onclick: () => editLink(null, c) }, '＋') : null),
       h('ul', { class: 'link-list' }, list.map(l => linkItem(l, list))));
   }));
-}
-
-function navTile() {
-  const go = (t, label, note) => h('button', { class: 'mini-tab', type: 'button', onclick: () => setTab(t) }, h('b', {}, label), h('span', { class: 'muted' }, note));
-  return h('nav', { class: 'tile t-links', 'aria-label': 'その他のタブ' },
-    go('rules', 'Rules', `ルール・技能${S.house_rules.length ? `／独自 ${S.house_rules.length}件` : ''}`),
-    go('events', 'Events', `年表 ${S.events.length + S.sessions.filter(s => s.story_start).length}件`),
-    go('others', 'Others', othersNote()));
-}
-
-function othersNote() {
-  const unread = S.messages.filter(m => m.author !== S.me.name && !(m.read_by || []).includes(S.me.name)).length;
-  const memos = S.memos.filter(m => !m.done).length;
-  return [unread && `未読 ${unread}件`, memos && `メモ ${memos}件`].filter(Boolean).join('・') || 'メッセージ・メモ';
 }
 
 /* ---------- 追加・編集 ---------- */
@@ -129,7 +115,7 @@ function render(main) {
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => openTrash(T, s => s.title || s.url, refresh) }, 'ゴミ箱'),
         h('button', { class: 'btn primary small', type: 'button', onclick: () => editLink(null) }, '＋ 追加'),
       ] : null),
-    board(), navTile()));
+    board()));
 }
 function refresh() { const m = document.getElementById('main'); if (m && S.tab === 'main') render(m); }
 
