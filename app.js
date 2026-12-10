@@ -103,6 +103,34 @@ function renderApp() {
     renderTabbar());
   renderTab();
   paintUnread();
+  enableTabSwipe();
+}
+
+// 画面を左右にスワイプして、となりのタブへ
+function enableTabSwipe() {
+  const main = document.getElementById('main');
+  let x0 = 0, y0 = 0, t0 = 0, ok = false;
+  main.addEventListener('touchstart', e => {
+    ok = e.touches.length === 1 && !S.open && !drawerOpen() && !document.querySelector('.ctx-menu, #modal .overlay, #ask')
+      && !e.target.closest('input, textarea, select, .cal-grid, .composer, [data-noswipe]');
+    if (!ok) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  main.addEventListener('touchend', e => {
+    if (!ok) return;
+    ok = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Date.now() - t0 > 700 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    if (window.getSelection?.().toString()) return;
+    const i = TABS.findIndex(x => x.id === S.tab);
+    const j = dx < 0 ? i + 1 : i - 1;
+    if (j < 0 || j >= TABS.length) return;
+    setTab(TABS[j].id);
+    main.classList.remove('slide-l', 'slide-r');
+    void main.offsetWidth;
+    main.classList.add(dx < 0 ? 'slide-l' : 'slide-r');
+  }, { passive: true });
 }
 
 function renderHeader() {

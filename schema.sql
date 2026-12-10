@@ -100,7 +100,8 @@ create table if not exists public.characters (
   owner        text not null default '',        -- 担当PL
   status       text not null default '存命',
   color        text not null default '',        -- イメージカラー
-  avatar       text not null default '',        -- 小さく縮めた画像（data URL）
+  avatar       text not null default '',        -- 一覧用の小さい画像（URL）
+  avatar_full  text not null default '',        -- 拡大表示用の画像（URL）
   age          text not null default '',
   birth_year   int,                              -- 物語上の生年（任意）
   birth_month  int,
@@ -132,6 +133,7 @@ create table if not exists public.characters (
 
 alter table public.characters add column if not exists genres text[] not null default '{}';
 alter table public.characters add column if not exists extra  jsonb  not null default '{}';
+alter table public.characters add column if not exists avatar_full text not null default '';
 
 -- ---------- 自分たちで追加する項目（PC用・NPC用のテンプレート） ----------
 create table if not exists public.custom_fields (
@@ -478,6 +480,13 @@ create policy logs_read on storage.objects for select to authenticated
 create policy logs_upload on storage.objects for insert to authenticated
   with check (bucket_id = 'logs' and public.is_member());
 -- 削除ポリシーはあえて作りません（一覧から消しても実ファイルは残り、履歴から戻せます）
+
+-- ---------- キャラ画像の置き場（URLを知っていれば表示できる。アップロードは2人だけ） ----------
+insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true)
+on conflict (id) do update set public = true;
+drop policy if exists avatars_upload on storage.objects;
+create policy avatars_upload on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and public.is_member());
 
 -- ---------- キャラシ・追加項目を「その項目だけ」上書きする（2人が別の項目を同時に直しても消えない） ----------
 create or replace function public.merge_json(p_table text, p_id uuid, p_col text, p_val jsonb) returns void

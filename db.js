@@ -68,6 +68,12 @@ class SupaDB {
     must(await this.sb.storage.from('logs').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
     return must(await this.sb.from('session_files').insert({ session_id: sid, path, name: file.name, size: file.size }).select().single());
   }
+  // キャラ画像：公開フォルダ（avatars）に保存して、そのURLを返す
+  async uploadImage(blob) {
+    const path = `${crypto.randomUUID()}.jpg`;
+    must(await this.sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' }));
+    return this.sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+  }
   async fileUrl(f) { return must(await this.sb.storage.from('logs').createSignedUrl(f.path, 3600, { download: f.name })).signedUrl; }
   async deleteFile(id) { must(await this.sb.from('session_files').delete().eq('id', id)); }
 
@@ -139,7 +145,7 @@ const BLANK = {
   characters: () => ({
     kind: 'PC', genres: [], name: '', kana: '', owner: '', status: '存命', color: '', avatar: '', age: '',
     birth_year: null, birth_month: null, birth_day: null, gender: '', height: '', job: '', first_person: '',
-    nickname: '', appearance: '', personality: '', background: '', likes: '', dislikes: '', relations: '',
+    avatar_full: '', nickname: '', appearance: '', personality: '', background: '', likes: '', dislikes: '', relations: '',
     catchphrase: '', charash_url: '', other_url: '', tags: [], memo: '', coc: {}, emo: {}, extra: {}, visibility: 'all',
   }),
   events: () => ({
@@ -301,6 +307,7 @@ class DemoDB {
     this.blobs[r.path] = URL.createObjectURL(file); this.d.session_files.push(r); this._log('session_files', r, 'INSERT'); return clone(r);
   }
   async fileUrl(f) { return this.blobs[f.path] || '#'; }
+  async uploadImage(blob) { return URL.createObjectURL(blob); }
   async deleteFile(id) { const f = this.d.session_files.find(x => x.id === id); this.d.session_files = this.d.session_files.filter(x => x.id !== id); if (f) this._log('session_files', f, 'DELETE'); }
   async history(rowId) { return clone(this.hist.filter(h => h.row_id === rowId).reverse()); }
   async deletedChildren(sid) {

@@ -53,7 +53,7 @@ export function avatar(c, size = 40) {
     class: 'avatar', 'aria-hidden': 'true',
     style: { width: size + 'px', height: size + 'px', '--c': charColor(c), fontSize: Math.round(size * 0.44) + 'px' },
   });
-  if (c?.avatar) el.append(h('img', { src: c.avatar, alt: '' }));
+  if (c?.avatar) el.append(h('img', { src: c.avatar, alt: '', loading: 'lazy', decoding: 'async', width: size, height: size }));
   else el.textContent = (c?.name || '？').trim().slice(0, 1) || '？';
   return el;
 }
@@ -292,9 +292,18 @@ export function setSaveStatus(st) {
 }
 
 /* ---------------- 入力欄 ---------------- */
+const FIELD_SIZING = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// 文章の量に合わせて入力欄の高さを変える。いったん高さを縮めるとスクロール位置が飛ぶので、元の位置に戻す
 export function autoGrow(el) {
+  if (FIELD_SIZING || !el.isConnected) return;
+  const sc = el.closest('.overlay, .drawer-body, .modal-box');
+  const top = sc ? sc.scrollTop : window.scrollY;
   el.style.height = 'auto';
   el.style.height = Math.max(el.scrollHeight + 2, 40) + 'px';
+  if (sc) { if (sc.scrollTop !== top) sc.scrollTop = top; }
+  else if (window.scrollY !== top) window.scrollTo(0, top);
 }
 function setVal(el, v) {
   if (el.dataset.type === 'tags') el.value = (v || []).join('、');
@@ -405,7 +414,10 @@ export function datesField(table, ent, path, label) {
   const box = h('div', { class: 'field', dataset: { field: path, type: 'dates', key: path } },
     h('span', { class: 'label' }, label), list,
     !ro && h('button', { class: 'btn small', type: 'button', onclick: () => { vals.push(localToday()); commit(); draw(); } }, '＋ 日付を追加'));
-  box._sync = nv => { if (box.contains(document.activeElement)) return; vals = [...(nv || [])]; draw(); };
+  box._sync = nv => {
+    if (box.contains(document.activeElement) || same(nv || [], vals.filter(Boolean).sort())) return;
+    vals = [...(nv || [])]; draw();
+  };
   return box;
 }
 
@@ -433,7 +445,10 @@ export function listField(table, ent, path, label, { namePh = '名前', valuePh 
       class: 'btn small', type: 'button',
       onclick: () => { rows.push({ name: '', value: '' }); draw(); list.querySelector('.kv-row:last-child input')?.focus(); },
     }, '＋ 追加'));
-  box._sync = nv => { if (box.contains(document.activeElement)) return; rows = structuredClone(nv || []); draw(); };
+  box._sync = nv => {
+    if (box.contains(document.activeElement) || same(nv || [], rows.filter(r => r.name || r.value))) return;
+    rows = structuredClone(nv || []); draw();
+  };
   return box;
 }
 
@@ -445,8 +460,10 @@ export function chipsField(table, ent, path, label, options) {
   }
   const box = h('div', { class: 'field', dataset: { field: path, type: 'chips', key: path } });
   const wrap = h('div', { class: 'toggle-chips' });
+  let drawn = null;
   const draw = () => {
     const cur = getPath(find(table, ent.id) || ent, path) || [];
+    drawn = [...cur];
     const all = [...options, ...cur.filter(v => !options.includes(v))];
     wrap.replaceChildren(...all.map(o => h('button', {
       class: 'tchip' + (cur.includes(o) ? ' on' : ''), type: 'button', 'aria-pressed': String(cur.includes(o)),
@@ -459,7 +476,7 @@ export function chipsField(table, ent, path, label, options) {
   };
   draw();
   box.append(h('span', { class: 'label' }, label), wrap);
-  box._sync = () => draw();
+  box._sync = nv => { if (!same(nv || [], drawn)) draw(); };
   return box;
 }
 
@@ -475,8 +492,10 @@ export function pickerField(table, ent, path, label, kind) {
     })), { wide: true });
   }
   const chips = h('div', { class: 'chips' });
+  let drawn = null;
   const draw = () => {
     const ids = find(table, ent.id)?.[path] || [];
+    drawn = [...ids, '|', ...ids.map(id => find('characters', id)?.name || '')];
     chips.replaceChildren(...ids.map(id => {
       const c = find('characters', id);
       return h('button', { class: 'pchip', type: 'button', onclick: () => c && openDetail('characters', id), disabled: !c },
@@ -488,8 +507,9 @@ export function pickerField(table, ent, path, label, kind) {
   const box = h('div', { class: 'field picker', dataset: { field: path, type: 'picker', key: path, picker: '1' } },
     h('span', { class: 'label' }, label), chips,
     isEditor() && h('button', { class: 'btn small', type: 'button', onclick: () => openPicker(table, ent.id, path, kind, draw) }, kind === 'all' ? '＋ キャラを選ぶ' : `＋ ${kind}を選ぶ`));
-  box._sync = () => draw();
-  box._redraw = draw;
+  const changed = () => { const ids = find(table, ent.id)?.[path] || []; return !same([...ids, '|', ...ids.map(id => find('characters', id)?.name || '')], drawn); };
+  box._sync = () => { if (changed()) draw(); };
+  box._redraw = () => { if (changed()) draw(); };
   return box;
 }
 
@@ -549,7 +569,9 @@ export function syncDetail(table, ent) {
     if (p[path.split('.')[0]] !== undefined) continue;
     if (el._sync) { el._sync(getPath(ent, path)); continue; }
     if (el === document.activeElement) continue;
+    const before = el.value;
     setVal(el, el.dataset.type === 'color' ? (getPath(ent, path) || '#c9b8e8') : getPath(ent, path));
+    if (el.value === before) continue;
     if (el.tagName === 'TEXTAREA') autoGrow(el);
     if (el.dataset.type === 'url') {
       const a = el.parentElement.querySelector('.open-link');

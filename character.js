@@ -5,7 +5,7 @@ import { customSections, openFieldManager } from './fields.js';
 import {
   S, views, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, listField, viewValue,
   queueSave, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, chipsField,
-  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer,
+  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal,
 } from './core.js';
 
 const KINDS = ['PC', 'NPC'];
@@ -15,7 +15,7 @@ const LABELS = {
   kind: '区分', genres: 'ジャンル', name: '名前', kana: '読み', owner: '担当PL', status: '状態', color: 'イメージカラー', avatar: '画像',
   age: '年齢', birth_year: '生年', birth_month: '誕生月', birth_day: '誕生日', gender: '性別', height: '身長', job: '職業',
   first_person: '一人称', nickname: '呼び名', appearance: '外見', personality: '性格', background: '経歴', likes: '好きなもの',
-  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', other_url: 'その他のURL',
+  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', other_url: 'いあきゃら・その他', avatar_full: '画像（大）',
   tags: 'タグ', memo: 'メモ', coc: 'CoCキャラシ', emo: 'エモクロアキャラシ', extra: 'その他の項目', visibility: '公開範囲',
 };
 
@@ -203,11 +203,13 @@ function detail(c) {
       f('background', '経歴', 'textarea', { rows: 3 }),
       h('div', { class: 'two' }, f('likes', '好きなもの', 'text'), f('dislikes', '苦手なもの', 'text')),
       f('relations', '関係性（他のPC/NPCとの）', 'textarea')),
+    h('section', { class: 'section' }, h('h2', {}, 'キャラシ'),
+      canEdit() && h('p', { class: 'muted small' }, '技能値などの数値は、キャラッシュ／いあきゃら側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。'),
+      f('charash_url', 'キャラッシュ', 'url', { ph: 'https://charash.jp/…' }),
+      f('other_url', 'いあきゃら・その他', 'url', { ph: 'https://iachara.com/…' })),
     customWrap(c),
     appearancesSection(c),
-    h('section', { class: 'section' }, h('h2', {}, 'リンク・メモ'),
-      f('charash_url', 'キャラッシュ', 'url', { ph: 'https://charash.jp/…' }),
-      f('other_url', 'その他（いあきゃら・立ち絵など）', 'url', { ph: 'https://…' }),
+    h('section', { class: 'section' }, h('h2', {}, 'メモ'),
       f('tags', 'タグ', 'tags', { ph: '例：続投、探索者、エモクロア' }),
       f('memo', 'メモ', 'textarea', { rows: 3 })),
     h('details', { class: 'section wide sheet-sec coc', open: hasData(c.coc) },
@@ -215,7 +217,6 @@ function detail(c) {
       h('div', { class: 'two narrow' }, f('coc.edition', '版', 'select', { options: ['6版', '7版'] })),
       h('h3', { class: 'sub' }, '能力値'), stats('coc', COC_STATS),
       h('h3', { class: 'sub' }, 'ステータス'), stats('coc', COC_STATUS),
-      listField(T, c, 'coc.skills', '技能（主なもの）', { namePh: '技能名', valuePh: '%' }),
       h('div', { class: 'two-wide' },
         f('coc.madness', '狂気・後遺症', 'textarea'),
         f('coc.items', '所持品', 'textarea'),
@@ -227,7 +228,6 @@ function detail(c) {
       h('h3', { class: 'sub' }, '能力値'), stats('emo', EMO_STATS),
       h('h3', { class: 'sub' }, 'ステータス'), stats('emo', EMO_STATUS),
       h('div', { class: 'three' }, f('emo.emo_front', '感情（表）', 'text'), f('emo.emo_back', '感情（裏）', 'text'), f('emo.roots', 'ルーツ', 'text')),
-      listField(T, c, 'emo.skills', '技能', { namePh: '技能名', valuePh: 'Lv' }),
       h('div', { class: 'two-wide' }, f('emo.items', '所持品', 'textarea'), f('emo.notes', 'メモ', 'textarea'))),
     canEdit() && historySection(T, c, LABELS),
     canEdit() && h('div', { class: 'danger-zone wide' },
@@ -277,43 +277,85 @@ function appearancesSection(c) {
 function avatarField(c) {
   const ro = !canEdit();
   const box = h('div', { class: 'avatar-field vkeep', dataset: { field: 'avatar', type: 'avatar', key: 'avatar' } });
+  let busy = false;
   const file = h('input', {
     type: 'file', accept: 'image/*', hidden: true,
     onchange: async () => {
       const f = file.files[0]; file.value = '';
-      if (!f) return;
-      try { queueSave(T, c.id, 'avatar', await shrinkImage(f, 256)); draw(); refresh(); }
-      catch { toast('画像を読み込めませんでした'); }
+      if (!f || busy) return;
+      busy = true; draw();
+      try {
+        // 一覧用の小さい正方形（160px）と、拡大表示用（長い辺1080px）の2枚に圧縮してから保存
+        const [thumb, full] = await Promise.all([resizeImage(f, 160, true), resizeImage(f, 1080, false)]);
+        const [thumbUrl, fullUrl] = await Promise.all([S.db.uploadImage(thumb), S.db.uploadImage(full)]);
+        queueSave(T, c.id, 'avatar', thumbUrl);
+        queueSave(T, c.id, 'avatar_full', fullUrl);
+        toast('画像を設定しました');
+      } catch (e) {
+        console.error(e);
+        toast('画像を設定できませんでした：' + (e.message || '読み込みエラー'));
+      } finally { busy = false; draw(); refresh(); }
     },
   });
+  let drawn = null;
   const draw = () => {
     const cur = find(T, c.id) || c;
-    box.replaceChildren(avatar(cur, 84), ...(ro ? [] : [h('div', { class: 'avatar-actions' },
-      h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, cur.avatar ? '画像を変更' : '画像を設定'),
-      cur.avatar && h('button', { class: 'btn ghost small', type: 'button', onclick: () => { queueSave(T, c.id, 'avatar', ''); draw(); } }, '外す'),
+    drawn = cur.avatar || '';
+    const pic = h('button', {
+      class: 'avatar-btn', type: 'button', 'aria-label': '画像を大きく表示', disabled: !cur.avatar,
+      onclick: () => showImage(cur),
+    }, avatar(cur, 84));
+    box.replaceChildren(pic, ...(ro ? [] : [h('div', { class: 'avatar-actions' },
+      h('button', { class: 'btn small', type: 'button', disabled: busy, onclick: () => file.click() },
+        busy ? '処理中…' : cur.avatar ? '画像を変更' : '画像を設定'),
+      cur.avatar && !busy && h('button', {
+        class: 'btn ghost small', type: 'button',
+        onclick: () => { queueSave(T, c.id, 'avatar', ''); queueSave(T, c.id, 'avatar_full', ''); draw(); },
+      }, '外す'),
       file)]));
   };
   draw();
-  box._sync = () => draw();
+  box._sync = nv => { if (!busy && (nv || '') !== drawn) draw(); };
   return box;
 }
 
-// 画像を正方形に切り抜いて小さくする（保存容量の節約）
-function shrinkImage(file, size) {
+function showImage(c) {
+  const src = c.avatar_full || c.avatar;
+  if (!src) return;
+  openModal(charName(c), h('img', { class: 'big-pic', src, alt: charName(c), decoding: 'async' }));
+}
+
+// 画像を縮小・圧縮する（JPEG）。square=true なら正方形に切り抜く（縦長の絵は少し上寄りで切る）
+function resizeImage(file, max, square) {
   return new Promise((resolve, reject) => {
+    if (file.type && !file.type.startsWith('image/')) { reject(new Error('画像ファイルを選んでください')); return; }
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
-      const s = Math.min(img.naturalWidth, img.naturalHeight);
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = size;
-      cv.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
       URL.revokeObjectURL(url);
-      let out = cv.toDataURL('image/webp', 0.85);
-      if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', 0.85);
-      resolve(out);
+      const w = img.naturalWidth, hgt = img.naturalHeight;
+      if (!w || !hgt) { reject(new Error('画像を読めません')); return; }
+      let sx = 0, sy = 0, sw = w, sh = hgt, dw, dh;
+      if (square) {
+        const s = Math.min(w, hgt);
+        sx = (w - s) / 2;
+        sy = hgt > w ? Math.min((hgt - s) * 0.12, hgt - s) : 0;
+        sw = sh = s;
+        dw = dh = Math.min(max, s);
+      } else {
+        const k = Math.min(1, max / Math.max(w, hgt));
+        dw = Math.round(w * k); dh = Math.round(hgt * k);
+      }
+      const cv = document.createElement('canvas');
+      cv.width = dw; cv.height = dh;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dw, dh);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+      cv.toBlob(b => (b ? resolve(b) : reject(new Error('画像を変換できません'))), 'image/jpeg', square ? 0.85 : 0.8);
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('画像を読めません')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('この画像形式は読めません（JPEG・PNGで試してください）')); };
     img.src = url;
   });
 }
