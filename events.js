@@ -492,7 +492,9 @@ function item(it, stampLabel, stamp, before) {
       onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) { before?.(); it.open(); } },
     },
       before ? null : kebab(() => itemMenu(it)),
-      h('span', { class: 'ev-date' }, stampLabel && it.y != null ? h('span', { class: 'ev-year' }, `${it.y}年`) : null, dateLabel(it)),
+      h('span', { class: 'ev-date' }, stampLabel && it.y != null ? h('span', { class: 'ev-year' }, `${it.y}年`) : null,
+        // 「4月〜2020/3」のような長い日付は「〜」のあとで折り返す
+        dateLabel(it).split(/(?<=〜)/).map(t => h('span', { class: 'ev-d' }, t))),
       h('span', { class: 'ev-main' },
         h('span', { class: 'ev-title' }, it.type === 'birth' ? '🎂 ' : '', it.title),
         it.note && h('span', { class: 'ev-note muted small' }, it.note),

@@ -460,7 +460,8 @@ details.section[open] > summary > .muted { display: none; }
   width: 100%; text-align: left; display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: .1rem .6rem;
   padding: .55rem .7rem; font: inherit; color: inherit; border-left: 3px solid var(--dot, var(--accent));
 }
-.ev-date { font-weight: 700; color: var(--dot, var(--accent)); font-size: .9em; padding-top: .05rem; white-space: nowrap; }
+.ev-date { font-weight: 700; color: var(--dot, var(--accent)); font-size: .9em; padding-top: .05rem; line-height: 1.35; min-width: 0; }
+.ev-d { display: inline-block; white-space: nowrap; }
 .ev-main { display: grid; gap: .2rem; }
 .ev-title { font-weight: 700; }
 .ev-note { display: block; }
