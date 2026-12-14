@@ -41,7 +41,7 @@ function inputFor(c, cf) {
   const label = cf.label || '（名前のない項目）';
   const t = 'characters';
   switch (cf.type) {
-    case 'textarea': return field(t, c, path, label, 'textarea');
+    case 'textarea': return field(t, c, path, label, 'textarea', { rich: true });
     case 'number': return field(t, c, path, label, 'num');
     case 'select': return field(t, c, path, label, 'select', { options: [{ value: '', label: '—' }, ...(cf.options || []).map(o => ({ value: o, label: o }))] });
     case 'date': return field(t, c, path, label, 'date');

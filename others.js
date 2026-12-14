@@ -1,5 +1,5 @@
 // Others タブ：更新ログ／ふみ⇄さよのメッセージ／今後の展開メモ
-import { h, $, store, toast, fmtDateTime } from './util.js';
+import { h, $, store, toast, fmtDateTime, richText } from './util.js';
 import {
   S, views, isEditor, find, memberColor, openDetail, openMenu, kebab, ask, queueSave, autoGrow,
   updateFab, byPosition, moveInList, flushSaves, TAB_OF,
@@ -166,7 +166,7 @@ function bubble(m) {
   const read = mine && (m.read_by || []).some(n => n !== S.me.name);
   return h('div', { class: 'bubble' + (mine ? ' mine' : ''), dataset: { id: m.id }, style: { '--c': memberColor(m.author) } },
     !mine && h('span', { class: 'b-author' }, m.author),
-    h('div', { class: 'b-body' + (m.pinned ? ' pinned-b' : '') }, m.body,
+    h('div', { class: 'b-body' + (m.pinned ? ' pinned-b' : '') }, richText(m.body, { format: false }),
       h('button', {
         class: 'b-menu', type: 'button', 'aria-label': 'メッセージの操作',
         onclick: e => openMenu(e.currentTarget, [
@@ -270,7 +270,7 @@ function memoCard(m) {
     onclick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); },
   }, m.done ? '✓' : ''),
   m.pinned && h('span', { class: 'memo-pin', 'aria-hidden': 'true' }, '📌'),
-  h('p', { class: 'memo-body' }, m.body || h('span', { class: 'muted' }, '（空のメモ）')),
+  h('p', { class: 'memo-body' }, m.body ? richText(m.body, { format: false }) : h('span', { class: 'muted' }, '（空のメモ）')),
   meta);
 }
 

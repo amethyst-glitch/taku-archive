@@ -1,6 +1,6 @@
 // 各タブで共通の仕組み：状態、画面遷移、自動保存、入力欄、履歴、ダイアログ
 import { CONFIG } from './config.js';
-import { h, $, splitTags, fmtDate, fmtDateTime, store, toast } from './util.js';
+import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText } from './util.js';
 
 export const STATUSES = ['予定', '進行中', '通過', '中断'];
 export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, { label: '大', px: 15.5 }];
@@ -333,7 +333,8 @@ function viewField(path, label, type, v, opt) {
     out = o ? (typeof o === 'string' ? o : o.label) : v;
   } else if (type === 'url') out = h('a', { href: v, target: '_blank', rel: 'noopener noreferrer', class: 'vlink' }, v.replace(/^https?:\/\//, ''));
   else if (type === 'date') out = fmtDate(v);
-  else if (type === 'color') out = h('span', { class: 'swatch', style: { background: v } });
+  else if (type === 'color') out = h('span', { class: 'color-view' }, h('span', { class: 'swatch', style: { background: v } }), h('code', { class: 'color-code' }, v));
+  else if (type === 'textarea' && opt.rich) out = richText(v);
   else out = String(v);
   return h('div', { class: 'vfield' + (type === 'textarea' ? ' long' : '') + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
     h('span', { class: 'label' }, label), h('div', { class: 'vval' }, out));
@@ -346,6 +347,8 @@ export function field(table, ent, path, label, type = 'text', opt = {}) {
   if (type === 'textarea') {
     input = h('textarea', { ...base, rows: opt.rows || 2, placeholder: opt.ph || '' });
     input.addEventListener('input', () => autoGrow(input));
+  } else if (type === 'color') {
+    return colorField(table, ent, path, label, base, opt);
   } else if (type === 'select') {
     input = h('select', base, opt.options.map(o => typeof o === 'string' ? h('option', { value: o }, o) : h('option', { value: o.value }, o.label)));
   } else {
@@ -369,9 +372,77 @@ export function field(table, ent, path, label, type = 'text', opt = {}) {
   });
   input.addEventListener('focus', () => S.db.setPresence(`${table}:${ent.id}`, path));
   input.addEventListener('blur', () => S.db.setPresence(`${table}:${ent.id}`, null));
+  // 装飾ボタンつきの欄は <label> にしない（ラベルを押すとボタンが押されてしまうため）
+  if (opt.rich && type === 'textarea') {
+    return h('div', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
+      h('div', { class: 'field-head' }, h('label', { class: 'label', for: base.id }, label), richBar(input)),
+      input);
+  }
   return h('label', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
     h('span', { class: 'label' }, label),
     link ? h('div', { class: 'url-row' }, input, link) : input);
+}
+
+// 太字・斜体・下線のボタン。選んだ文字を **…** *…* __…__ で囲む（もう一度押すと外す）
+const MARKS = [['**', 'B', '太字'], ['*', 'I', '斜体'], ['__', 'U', '下線']];
+function richBar(ta) {
+  const apply = mark => {
+    const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value, n = mark.length;
+    if (v.slice(s - n, s) === mark && v.slice(e, e + n) === mark) {
+      ta.setRangeText(v.slice(s, e), s - n, e + n, 'select');
+    } else {
+      ta.setRangeText(mark + v.slice(s, e) + mark, s, e, 'end');
+      ta.setSelectionRange(s + n, e + n);
+    }
+    ta.focus();
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return h('div', { class: 'rich-bar', role: 'toolbar', 'aria-label': '文字の装飾' },
+    MARKS.map(([mark, l, name]) => h('button', {
+      class: `rich-btn rb-${l.toLowerCase()}`, type: 'button', title: `${name}（選んだ文字を ${mark}…${mark} で囲む）`, 'aria-label': name,
+      onmousedown: e => e.preventDefault(), // 押しても入力欄の選択が外れないように
+      onclick: e => { e.preventDefault(); apply(mark); },
+    }, l)));
+}
+
+// 色を選ぶ欄：色の見本＋カラーコード（#e58fa8 など）を直接入力できる欄
+const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
+function normHex(v) {
+  const m = String(v || '').trim().match(HEX_RE);
+  if (!m) return null;
+  const x = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  return '#' + x.toLowerCase();
+}
+function colorField(table, ent, path, label, base, opt) {
+  const cur = getPath(ent, path) || '';
+  const pick = h('input', { ...base, type: 'color', 'aria-label': label });
+  const code = h('input', {
+    class: 'color-input', type: 'text', value: cur, placeholder: '#e58fa8', maxlength: 7, autocomplete: 'off',
+    autocapitalize: 'off', spellcheck: 'false', 'aria-label': `${label}のカラーコード`,
+  });
+  pick.value = normHex(cur) || '#c9b8e8';
+  const save = v => { savePath(table, ent.id, path, v); opt.onInput?.(v); };
+  pick.addEventListener('input', () => { code.value = pick.value; code.classList.remove('bad'); save(pick.value); });
+  code.addEventListener('input', () => {
+    const t = code.value.trim();
+    if (!t) { code.classList.remove('bad'); save(''); return; }
+    const v = normHex(t);
+    code.classList.toggle('bad', !v);
+    if (v) { pick.value = v; save(v); }
+  });
+  code.addEventListener('blur', () => { const v = normHex(code.value); if (v) code.value = v; });
+  for (const el of [pick, code]) {
+    el.addEventListener('focus', () => S.db.setPresence(`${table}:${ent.id}`, path));
+    el.addEventListener('blur', () => S.db.setPresence(`${table}:${ent.id}`, null));
+  }
+  pick._sync = nv => {
+    if (document.activeElement === code || document.activeElement === pick) return;
+    code.value = nv || ''; code.classList.remove('bad');
+    pick.value = normHex(nv) || '#c9b8e8';
+  };
+  return h('div', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
+    h('span', { class: 'label' }, label),
+    h('div', { class: 'color-row' }, pick, code));
 }
 
 export function visibilityField(table, ent) {

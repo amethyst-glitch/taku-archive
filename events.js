@@ -276,6 +276,7 @@ function drawCalendar(items, withYearly) {
   $('#cal-label').textContent = `${y}年${m}月`;
 
   const days = Array.from({ length: lastDay(y, m) + 1 }, () => []);
+  const spans = []; // この月に表示する範囲（何日から何日まで）
   const monthOnly = [], yearOnly = [];
   const ms = new Date(y, m - 1, 1), me = new Date(y, m - 1, lastDay(y, m));
   for (const it of items) {
@@ -286,9 +287,10 @@ function drawCalendar(items, withYearly) {
     const ey = it.ey || it.y, em = it.em || it.m;
     const end = hasEnd ? new Date(ey, em - 1, it.ed || (it.em ? lastDay(ey, em) : it.d || 1)) : start;
     if (!it.d && !hasEnd) { if (it.y === y && it.m === m) monthOnly.push(it); continue; }
-    if (end < ms || start > me) continue;
-    let cur = start < ms ? new Date(ms) : new Date(start);
-    for (let n = 0; cur <= end && cur <= me && n < 62; n++) { days[cur.getDate()].push(it); cur.setDate(cur.getDate() + 1); }
+    if (end < ms || start > me || end < start) continue;
+    const sp = { it, s: start < ms ? 1 : start.getDate(), e: end > me ? lastDay(y, m) : end.getDate(), cutL: start < ms, cutR: end > me };
+    spans.push(sp);
+    for (let d = sp.s; d <= sp.e; d++) days[d].push(it);
   }
 
   const yIn = h('input', { class: 'cal-year', inputmode: 'numeric', value: String(y), 'aria-label': '年', onchange: e => { const v = parseInt(e.target.value, 10); if (v) setCal(v, m); } });
@@ -297,21 +299,7 @@ function drawCalendar(items, withYearly) {
   mSel.value = String(m);
 
   const first = ms.getDay();
-  const cells = [];
-  for (let i = 0; i < first; i++) cells.push(h('div', { class: 'cal-cell blank' }));
-  for (let d = 1; d <= lastDay(y, m); d++) {
-    const list = days[d];
-    const wd = (first + d - 1) % 7;
-    cells.push(h(list.length ? 'button' : 'div', {
-      class: `cal-cell${list.length ? ' has' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}`, type: list.length ? 'button' : null,
-      onclick: list.length ? () => dayList(`${y}年${m}月${d}日（${WEEK[wd]}）`, list) : null,
-    },
-    h('span', { class: 'cal-d' }, d),
-    list.length > 0 && h('span', { class: 'cal-dots' }, list.slice(0, 4).map(it => h('i', { class: `dot dot-${it.type}` }))),
-    list.length > 0 && h('span', { class: 'cal-labels' }, list.slice(0, 2).map(it => h('span', { class: `cal-l l-${it.type}` }, it.title)),
-      list.length > 2 && h('span', { class: 'cal-more' }, `ほか${list.length - 2}件`))));
-  }
-
+  const weeks = calWeeks(y, m, first, spans, days);
   const loose = [...monthOnly.map(it => ['この月', it]), ...yearOnly.map(it => ['この年', it])];
   const ml = $('#month-list');
   if (ml) {
@@ -328,10 +316,55 @@ function drawCalendar(items, withYearly) {
       yIn, h('span', {}, '年'), mSel,
       h('button', { class: 'btn ghost small', type: 'button', 'aria-label': '次の月', onclick: () => setCal(y, m + 1) }, '›')),
     h('div', { class: 'cal-grid' },
-      WEEK.map((w, i) => h('div', { class: `cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}` }, w)),
-      cells),
+      WEEK.map((w, i) => h('div', { class: `cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}` }, w))),
+    h('div', { class: 'cal-weeks' }, weeks),
     ...(loose.length ? [h('div', { class: 'cal-loose' }, loose.map(([lab, it]) =>
       h('button', { class: 'pchip', type: 'button', onclick: it.open }, h('i', { class: `dot dot-${it.type}` }), h('small', { class: 'muted' }, lab), it.title)))] : []));
+}
+
+// 1週間ずつ行にして、続いている出来事は1本の線でつなげて表示する（一般的なカレンダーアプリと同じ形）
+function calWeeks(y, m, first, spans, days) {
+  const last = lastDay(y, m);
+  const maxLanes = window.matchMedia?.('(min-width: 700px)').matches ? 4 : 3;
+  const sorted = [...spans].sort((a, b) => a.s - b.s || (b.e - b.s) - (a.e - a.s) || typeRank(a.it) - typeRank(b.it));
+  const weeks = [];
+  for (let w = 0; w * 7 - first < last; w++) {
+    const d0 = w * 7 - first + 1; // この週の日曜日の日付（前の月なら 0 以下）
+    const lanes = [], segs = [], hidden = Array(7).fill(0);
+    for (const sp of sorted) {
+      const a = Math.max(sp.s, d0), b = Math.min(sp.e, d0 + 6);
+      if (a > b) continue;
+      const c0 = a - d0, c1 = b - d0;
+      let lane = lanes.findIndex(occ => occ.slice(c0, c1 + 1).every(x => !x));
+      if (lane < 0) { lane = lanes.length; lanes.push(Array(7).fill(false)); }
+      for (let c = c0; c <= c1; c++) lanes[lane][c] = true;
+      if (lane >= maxLanes) { for (let c = c0; c <= c1; c++) hidden[c]++; continue; }
+      segs.push({ it: sp.it, c0, c1, lane, contL: a > sp.s || (a === sp.s && sp.cutL), contR: b < sp.e || (b === sp.e && sp.cutR) });
+    }
+    const n = Math.min(lanes.length, maxLanes);
+    const nodes = [];
+    for (let c = 0; c < 7; c++) {
+      const d = d0 + c;
+      const col = String(c + 1);
+      if (d < 1 || d > last) { nodes.push(h('div', { class: 'cal-cell blank', style: { gridColumn: col } })); continue; }
+      const list = days[d];
+      const wd = c;
+      nodes.push(h(list.length ? 'button' : 'div', {
+        class: `cal-cell${list.length ? ' has' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}`, type: list.length ? 'button' : null,
+        style: { gridColumn: col }, 'aria-label': list.length ? `${m}月${d}日 ${list.length}件` : null,
+        onclick: list.length ? () => dayList(`${y}年${m}月${d}日（${WEEK[wd]}）`, list) : null,
+      }, h('span', { class: 'cal-d' }, d)));
+      if (hidden[c]) nodes.push(h('span', { class: 'cal-more', style: { gridColumn: col, gridRow: String(n + 2) } }, `+${hidden[c]}`));
+    }
+    for (const sg of segs) {
+      nodes.push(h('span', {
+        class: `cal-bar l-${sg.it.type}${sg.contL ? ' cont-l' : ''}${sg.contR ? ' cont-r' : ''}`, 'aria-hidden': 'true',
+        style: { gridColumn: `${sg.c0 + 1} / ${sg.c1 + 2}`, gridRow: String(sg.lane + 2) },
+      }, sg.it.title));
+    }
+    weeks.push(h('div', { class: 'cal-week', style: { gridTemplateRows: `1.45em ${'1.35em '.repeat(n)}minmax(.5em, auto)` } }, nodes));
+  }
+  return weeks;
 }
 
 function dayList(title, list) {

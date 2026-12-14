@@ -178,7 +178,8 @@ async function newChar(kind) {
 
 /* ---------------- 詳細 ---------------- */
 function detail(c) {
-  const f = (path, label, type, opt) => field(T, c, path, label, type, opt);
+  // 長い文章の欄は、太字・斜体・下線とURLのリンクが使える
+  const f = (path, label, type, opt) => field(T, c, path, label, type, type === 'textarea' ? { ...opt, rich: true } : opt);
   const stats = (prefix, defs) => h('div', { class: 'stat-grid' }, defs.map(([k, l]) => f(`${prefix}.${k}`, l, 'num', { cls: 'stat' })));
   return [
     h('section', { class: 'section' }, h('h2', {}, 'プロフィール'),
