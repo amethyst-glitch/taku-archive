@@ -1,12 +1,12 @@
 // Events タブ：物語上の日付で並べる年表
-import { h, $, store, toast, fmtDateTime } from './util.js';
+import { h, $, store, toast, fmtDateTime, debounce } from './util.js';
 import { CONFIG } from './config.js';
 import {
   S, views, isEditor, canEdit, find, avatar, field, visibilityField, pickerField, openDetail, historySection, viewValue,
   kebab, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, setTab,
-  deleteEntity, openTrash, paintPresence, visLabel, openModal,
+  deleteEntity, openTrash, paintPresence, visLabel, openModal, pickColor, inkOn, openColorSettings,
 } from './core.js';
-import { STATUS_CLASS } from './scenario.js';
+import { STATUS_CLASS, sessionColor } from './scenario.js';
 
 const T = 'events';
 const CATEGORIES = ['出来事', '個人の出来事', '世界の出来事', 'その他'];
@@ -18,7 +18,7 @@ const TYPES = [
 const LABELS = {
   title: 'タイトル', category: '種類', year: '年', month: '月', day: '日', end_year: '終了年', end_month: '終了月',
   end_day: '終了日', date_note: '日付メモ', character_ids: '関係するキャラ', session_id: '関係するシナリオ',
-  description: '内容', tags: 'タグ', visibility: '公開範囲',
+  description: '内容', tags: 'タグ', visibility: '公開範囲', color: '色',
 };
 const F = {
   q: '', types: new Set(store.get('evTypes', TYPES.map(t => t.id))), yearly: store.get('evYearly', false),
@@ -37,7 +37,7 @@ function collect() {
     const [ey, em, ed] = splitDate(s.story_end);
     items.push({
       type: 'scenario', key: 's' + s.id, y, m, d, ey, em, ed, note: s.story_note, title: s.title || '（無題）',
-      chars: [...(s.pc_ids || []), ...(s.npc_ids || [])], tags: s.tags || [], ref: s, open: () => openDetail('sessions', s.id),
+      chars: [...(s.pc_ids || []), ...(s.npc_ids || [])], tags: s.tags || [], ref: s, open: () => openDetail('sessions', s.id), color: sessionColor(s),
     });
   }
   for (const c of S.characters) {
@@ -52,7 +52,7 @@ function collect() {
     items.push({
       type: 'event', key: 'e' + e.id, y: e.year, m: e.month, d: e.day, ey: e.end_year, em: e.end_month, ed: e.end_day,
       note: e.date_note, title: eventTitle(e), chars: e.character_ids || [], tags: e.tags || [], ref: e,
-      open: () => openDetail('events', e.id),
+      open: () => openDetail('events', e.id), color: pickColor(e.color, e.tags || [], [...charGenres(e.character_ids || [])]),
     });
   }
   return items;
@@ -125,6 +125,12 @@ function render(main) {
       h('div', { id: 'cal' })),
     h('div', { class: 'ev-side' },
       h('section', { class: 'month-list', id: 'month-list' }))),
+    h('details', {
+      class: 'cal-wrap tl-wrap', open: store.get('tlOpen', true),
+      ontoggle: e => { store.set('tlOpen', e.target.open); if (e.target.open) drawTimeline(); },
+    },
+      h('summary', {}, h('span', {}, 'タイムライン'), h('span', { class: 'muted small' }, '1画面で約1年・横にスクロール')),
+      h('div', { id: 'tl' })),
     h('p', { id: 'ev-count', class: 'muted small ev-count' }),
     h('div', { id: 'timeline', class: 'timeline' }));
   refresh();
@@ -163,6 +169,7 @@ function openFilters() {
     h('div', { class: 'drawer-sec' }, h('span', { class: 'label muted small' }, 'タグ'), h('div', { class: 'toggle-chips', id: 'ev-tags' })),
     h('div', { class: 'drawer-sec' }, lab('並び順', orderSel)),
     isEditor() && h('div', { class: 'drawer-sec drawer-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { closeDrawer(); openColorSettings(); } }, '色の設定'),
       h('button', { class: 'btn small', type: 'button', onclick: () => { closeDrawer(); openTrash(T, eventTitle); } }, 'ゴミ箱')));
   drawChips();
 }
@@ -200,6 +207,8 @@ function refresh() {
   const withYearly = F.yearly && F.types.has('birth');
   let items = (withYearly && !isFlat() ? base.concat(yearlyBirthdays(years)) : base).filter(matches);
   drawCalendar(base.filter(matches), withYearly);
+  tlItems = base.filter(matches);
+  drawTimeline();
 
   const empty = h('p', { class: 'muted empty' }, S.sessions.length + S.events.length
     ? '条件に合うものがありません' : 'シナリオに「物語上の日付」を入れるか、右下の「＋」で出来事を追加すると年表に並びます。');
@@ -319,7 +328,7 @@ function drawCalendar(items, withYearly) {
       WEEK.map((w, i) => h('div', { class: `cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}` }, w))),
     h('div', { class: 'cal-weeks' }, weeks),
     ...(loose.length ? [h('div', { class: 'cal-loose' }, loose.map(([lab, it]) =>
-      h('button', { class: 'pchip', type: 'button', onclick: it.open }, h('i', { class: `dot dot-${it.type}` }), h('small', { class: 'muted' }, lab), it.title)))] : []));
+      h('button', { class: 'pchip', type: 'button', onclick: it.open }, h('i', { class: `dot dot-${it.type}`, style: it.color ? { background: it.color } : null }), h('small', { class: 'muted' }, lab), it.title)))] : []));
 }
 
 // 1週間ずつ行にして、続いている出来事は1本の線でつなげて表示する（一般的なカレンダーアプリと同じ形）
@@ -359,13 +368,105 @@ function calWeeks(y, m, first, spans, days) {
     for (const sg of segs) {
       nodes.push(h('span', {
         class: `cal-bar l-${sg.it.type}${sg.contL ? ' cont-l' : ''}${sg.contR ? ' cont-r' : ''}`, 'aria-hidden': 'true',
-        style: { gridColumn: `${sg.c0 + 1} / ${sg.c1 + 2}`, gridRow: String(sg.lane + 2) },
+        style: { gridColumn: `${sg.c0 + 1} / ${sg.c1 + 2}`, gridRow: String(sg.lane + 2), background: sg.it.color || null, color: sg.it.color ? inkOn(sg.it.color) : null },
       }, sg.it.title));
     }
     weeks.push(h('div', { class: 'cal-week', style: { gridTemplateRows: `1.45em ${'1.35em '.repeat(n)}minmax(.5em, auto)` } }, nodes));
   }
   return weeks;
 }
+
+/* ---------------- タイムライン（どの出来事がいつまで続いたか） ---------------- */
+let tlItems = [], tlScroll = null;
+const DAY = 864e5;
+const TL_ROW = 30, TL_HEAD = 40;
+
+// 年表の項目を、タイムライン上の「始まり〜終わり」にする
+function tlSpan(it) {
+  if (it.y == null) return null;
+  const s = Date.UTC(it.y, (it.m || 1) - 1, it.d || 1) / DAY;
+  if (it.ey || it.em || it.ed) {
+    const ey = it.ey || it.y, em = it.em || it.m || 12;
+    const ed = it.ed || (it.em || !it.m ? lastDay(ey, em) : it.d || lastDay(ey, em));
+    const e = Date.UTC(ey, em - 1, ed) / DAY;
+    return { s, e: Math.max(e, s), kind: 'bar' };
+  }
+  if (it.d) return { s, e: s, kind: 'point' };
+  if (it.m) return { s, e: Date.UTC(it.y, it.m - 1, lastDay(it.y, it.m)) / DAY, kind: 'fuzzy' };   // 月だけ：その月いっぱい（ぼんやり表示）
+  return { s, e: Date.UTC(it.y, 11, 31) / DAY, kind: 'fuzzy' };                                    // 年だけ：その年いっぱい（ぼんやり表示）
+}
+
+function drawTimeline() {
+  const box = $('#tl');
+  if (!box || !box.closest('details')?.open) return;
+  const rows = tlItems.map(it => ({ it, sp: tlSpan(it) })).filter(r => r.sp)
+    .sort((a, b) => a.sp.s - b.sp.s || (b.sp.e - b.sp.s) - (a.sp.e - a.sp.s) || typeRank(a.it) - typeRank(b.it));
+  if (!rows.length) { box.replaceChildren(h('p', { class: 'muted small' }, '物語上の日付が入ったものがまだありません')); return; }
+
+  const y0 = Math.min(...rows.map(r => new Date(r.sp.s * DAY).getUTCFullYear()));
+  const y1 = Math.max(...rows.map(r => new Date(r.sp.e * DAY).getUTCFullYear()));
+  const yearW = Math.max(300, Math.floor(box.clientWidth || 600));   // 1年＝画面の横幅いっぱい
+  const pxDay = yearW / 365.25;
+  const base = Date.UTC(y0, 0, 1) / DAY;
+  const xOf = day => (day - base) * pxDay;
+  const W = xOf(Date.UTC(y1 + 1, 0, 1) / DAY);
+
+  const head = [], grid = [];
+  for (let y = y0; y <= y1; y++) {
+    const x = xOf(Date.UTC(y, 0, 1) / DAY);
+    head.push(h('span', { class: 'tl-y', style: { left: `${x}px` } }, `${y}年`));
+    grid.push(h('i', { class: 'tl-line yr', style: { left: `${x}px` } }));
+    for (let m = 1; m <= 12; m++) {
+      const mx = xOf(Date.UTC(y, m - 1, 1) / DAY);
+      if (m > 1) grid.push(h('i', { class: 'tl-line', style: { left: `${mx}px` } }));
+      head.push(h('span', { class: 'tl-m', style: { left: `${mx}px`, width: `${xOf(Date.UTC(y, m, 1) / DAY) - mx}px` } }, String(m)));
+    }
+  }
+  // 重ならないように詰めて並べる（名前の文字の幅も含めて場所をとる）
+  const laneEnd = [];
+  const placed = rows.map(({ it, sp }) => {
+    const x = xOf(sp.s), w = Math.max(xOf(sp.e + 1) - x, 3);
+    const textW = [...it.title].length * 12 + (it.type === 'birth' ? 18 : 0) + 16;
+    const inside = sp.kind !== 'point' && w >= textW;
+    const right = inside ? x + w : x + (sp.kind === 'point' ? 6 : w) + textW;
+    let lane = laneEnd.findIndex(e => e + 10 <= x);
+    if (lane < 0) { lane = laneEnd.length; laneEnd.push(0); }
+    laneEnd[lane] = right;
+    return { it, sp, x, w, inside, lane };
+  });
+  const H = laneEnd.length * TL_ROW + 8;
+  const bars = placed.map(({ it, sp, x, w, inside, lane }) => {
+    const label = h('span', { class: 'tl-label' + (inside ? ' in' : ''), style: inside && it.color && sp.kind === 'bar' ? { color: inkOn(it.color) } : null },
+      it.type === 'birth' ? '🎂 ' : '', it.title);
+    return h('button', {
+      class: `tl-item t-${it.type} k-${sp.kind}`, type: 'button', style: { left: `${x}px`, top: `${lane * TL_ROW + 5}px`, '--c': it.color || null },
+      title: `${it.title}（${it.y}年 ${dateLabel(it)}）`, onclick: () => it.open(),
+    },
+    sp.kind === 'point' ? h('span', { class: 'tl-dot' }) : h('span', { class: 'tl-bar', style: { width: `${w}px` } }, inside ? label : null),
+    inside ? null : label);
+  });
+
+  const jumpSel = h('select', {
+    'aria-label': 'タイムラインの年', onchange: e => { scroll.scrollLeft = xOf(Date.UTC(Number(e.target.value), 0, 1) / DAY); },
+  }, Array.from({ length: y1 - y0 + 1 }, (_, k) => h('option', { value: String(y0 + k) }, `${y0 + k}年`)));
+  const syncYear = () => {
+    const y = new Date((base + (scroll.scrollLeft + scroll.clientWidth / 2) / pxDay) * DAY).getUTCFullYear();
+    jumpSel.value = String(Math.min(y1, Math.max(y0, y)));
+  };
+  const scroll = h('div', {
+    class: 'tl-scroll',
+    onscroll: e => { tlScroll = [e.target.scrollLeft, e.target.scrollTop]; syncYear(); },
+  },
+    h('div', { class: 'tl-canvas', style: { width: `${W}px` } },
+      h('div', { class: 'tl-head', style: { width: `${W}px`, height: `${TL_HEAD}px` } }, head),
+      h('div', { class: 'tl-rows', style: { width: `${W}px`, height: `${H}px` } }, grid, bars)));
+  box.replaceChildren(h('div', { class: 'tl-jump' }, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
+  // 前に見ていた位置か、カレンダーで見ている年から始める
+  if (tlScroll) { scroll.scrollLeft = tlScroll[0]; scroll.scrollTop = tlScroll[1]; }
+  else scroll.scrollLeft = xOf(Date.UTC(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1, 0, 1) / DAY);
+  syncYear();
+}
+window.addEventListener('resize', debounce(() => { if (S.tab === 'events') drawTimeline(); }, 200));
 
 function dayList(title, list) {
   const close = openModal(title, h('ol', { class: 'yr-list day-list' }, list.map(it => item(it, null, null, () => close()))));
@@ -384,7 +485,7 @@ function item(it, stampLabel, stamp, before) {
   }
   if (r.visibility && r.visibility !== 'all' && it.type !== 'birth') meta.push(h('span', { class: 'badge lock' }, '🔒 ' + visLabel(r.visibility)));
   const tableKey = it.type === 'scenario' ? `sessions:${r.id}` : it.type === 'event' ? `events:${r.id}` : `characters:${r.id}`;
-  return h('li', { class: `ev ev-${it.type}${it.yearly ? ' yearly' : ''}` },
+  return h('li', { class: `ev ev-${it.type}${it.yearly ? ' yearly' : ''}`, style: it.color ? { '--dot': it.color } : null },
     h('div', {
       class: 'ev-btn card', role: 'button', tabindex: '0', dataset: { key: tableKey },
       onclick: () => { before?.(); it.open(); },
@@ -463,7 +564,8 @@ function detail(e) {
       f('title', 'タイトル', 'text', { ph: '例：灯と澪が出会う', onInput: v => { $('#detail-title').textContent = v || '（無題の出来事）'; } }),
       h('div', { class: 'two' }, f('category', '種類', 'select', { options: CATEGORIES }), visibilityField(T, e)),
       f('description', '内容', 'textarea', { rows: 3 }),
-      f('tags', 'タグ', 'tags', { ph: '例：出会い、事件、海' })),
+      f('tags', 'タグ', 'tags', { ph: '例：出会い、事件、海' }),
+      h('div', { class: 'two' }, f('color', '色（年表・カレンダー）', 'color'))),
     canEdit() ? h('section', { class: 'section' }, h('h2', {}, '物語上の日付'),
       h('p', { class: 'muted small' }, '年だけ・年と月だけでもOK。年が空なら「時期不明」に並びます。'),
       h('div', { class: 'three' }, f('year', '年', 'int', { ph: '2019' }), f('month', '月', 'int', { ph: '8' }), f('day', '日', 'int', { ph: '12' })),

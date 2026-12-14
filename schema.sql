@@ -593,3 +593,34 @@ begin
 
   insert into public.app_settings (key, value) values ('migration_0_15', now()::text);
 end $$;
+
+-- ---------- 0.16：色（シナリオ・出来事ごと／タグ・ジャンルごと） ----------
+-- 年表・カレンダー・タイムラインの色は「シナリオや出来事ごとの色 → タグの色 → ジャンルの色」の順に決まる
+alter table public.sessions add column if not exists color text not null default '';
+alter table public.events   add column if not exists color text not null default '';
+
+create table if not exists public.label_colors (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null,                 -- 'genre'（ジャンル） / 'tag'（タグ）
+  name        text not null,
+  color       text not null default '',      -- '#e68aa6' など。空なら色なし
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  updated_by  text,
+  unique (kind, name)
+);
+
+drop trigger if exists trg_touch_label_color on public.label_colors;
+create trigger trg_touch_label_color before insert or update on public.label_colors
+for each row execute function public.touch_row();
+
+alter table public.label_colors enable row level security;
+drop policy if exists label_colors_read  on public.label_colors;
+drop policy if exists label_colors_write on public.label_colors;
+create policy label_colors_read  on public.label_colors for select using (public.is_member() or public.has_view_token());
+create policy label_colors_write on public.label_colors for all using (public.is_member()) with check (public.is_member());
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.label_colors; exception when duplicate_object then null; end;
+end $$;

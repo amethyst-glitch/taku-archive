@@ -7,7 +7,7 @@ export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, {
 
 export const S = {
   db: null, me: null, members: [],
-  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], latestQuotes: [],
+  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], label_colors: [], latestQuotes: [],
   tab: 'main', open: null, presence: [],
   mode: 'view',          // 詳細画面：'view'（閲覧） / 'edit'（編集）
 };
@@ -421,7 +421,8 @@ function colorField(table, ent, path, label, base, opt) {
     autocapitalize: 'off', spellcheck: 'false', 'aria-label': `${label}のカラーコード`,
   });
   pick.value = normHex(cur) || '#c9b8e8';
-  const save = v => { savePath(table, ent.id, path, v); opt.onInput?.(v); };
+  pick.classList.toggle('empty', !cur);   // 色が決まっていないときは薄く表示
+  const save = v => { pick.classList.toggle('empty', !v); savePath(table, ent.id, path, v); opt.onInput?.(v); };
   pick.addEventListener('input', () => { code.value = pick.value; code.classList.remove('bad'); save(pick.value); });
   code.addEventListener('input', () => {
     const t = code.value.trim();
@@ -439,6 +440,7 @@ function colorField(table, ent, path, label, base, opt) {
     if (document.activeElement === code || document.activeElement === pick) return;
     code.value = nv || ''; code.classList.remove('bad');
     pick.value = normHex(nv) || '#c9b8e8';
+    pick.classList.toggle('empty', !nv);
   };
   return h('div', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
     h('span', { class: 'label' }, label),
@@ -527,7 +529,7 @@ export function listField(table, ent, path, label, { namePh = '名前', valuePh 
 export function chipsField(table, ent, path, label, options) {
   if (!canEdit()) {
     const cur = getPath(ent, path) || [];
-    return viewValue(label.replace(/（.*）/, ''), cur.length ? h('span', { class: 'chips' }, cur.map(o => h('span', { class: 'badge genre' }, o))) : null);
+    return viewValue(label.replace(/（.*）/, ''), cur.length ? h('span', { class: 'chips' }, cur.map(o => genreBadge(o))) : null);
   }
   const box = h('div', { class: 'field', dataset: { field: path, type: 'chips', key: path } });
   const wrap = h('div', { class: 'toggle-chips' });
@@ -909,4 +911,78 @@ export async function copyShareLink() {
       onclick: async () => { try { await navigator.clipboard.writeText(url); toast('コピーしました'); } catch { inp.focus(); toast('長押しでコピーしてください'); } },
     }, 'コピー')),
     h('p', { class: 'muted small' }, 'リンクを変えたいときは README の「閲覧リンクを作り直す」を見てください。'));
+}
+
+/* ---------------- 色（シナリオ・出来事ごと／タグ・ジャンルごと） ---------------- */
+export function labelColor(kind, name) {
+  return S.label_colors.find(x => x.kind === kind && x.name === name && x.color)?.color || '';
+}
+// 優先順位：そのシナリオ・出来事の色 → タグの色 → ジャンルの色
+export function pickColor(own, tags = [], genres = []) {
+  if (own) return own;
+  for (const t of tags) { const c = labelColor('tag', t) || (CONFIG.genres || []).includes(t) && labelColor('genre', t); if (c) return c; }
+  for (const g of genres) { const c = labelColor('genre', g); if (c) return c; }
+  return '';
+}
+// 背景色の上で読みやすい文字色（白か濃い色）
+export function inkOn(hex) {
+  const m = String(hex || '').match(/^#([0-9a-f]{6})$/i);
+  if (!m) return '#fff';
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#2b2530' : '#fff';
+}
+
+// ジャンル・タグの色を決める画面
+const colorCreating = {};
+async function setLabelColor(kind, name, v) {
+  const key = `${kind}:${name}`;
+  if (colorCreating[key]) await colorCreating[key];
+  const row = S.label_colors.find(x => x.kind === kind && x.name === name);
+  if (row) queueSave('label_colors', row.id, 'color', v);
+  else if (v) {
+    colorCreating[key] = S.db.create('label_colors', { kind, name, color: v })
+      .then(r => { S.label_colors.push(r); refreshList(); })
+      .catch(e => toast('保存できませんでした：' + e.message))
+      .finally(() => { delete colorCreating[key]; });
+    await colorCreating[key];
+    return;
+  }
+  refreshList();
+}
+export function openColorSettings() {
+  const tags = [...new Set([...S.sessions.flatMap(s => s.tags || []), ...S.events.flatMap(e => e.tags || [])])]
+    .filter(t => !(CONFIG.genres || []).includes(t)).sort((a, b) => a.localeCompare(b, 'ja'));
+  const row = (kind, name) => {
+    const cur = labelColor(kind, name);
+    const chip = h('span', { class: 'cs-chip' + (cur ? ' on' : '') }, kind === 'tag' ? '#' + name : name);
+    const paint = v => { chip.style.background = v || ''; chip.style.color = v ? inkOn(v) : ''; chip.classList.toggle('on', !!v); };
+    paint(cur);
+    const pick = h('input', { type: 'color', 'aria-label': `${name}の色` });
+    const code = h('input', { class: 'color-input', type: 'text', value: cur, placeholder: '色なし', maxlength: 7, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': `${name}のカラーコード` });
+    pick.value = normHex(cur) || '#c9b8e8';
+    pick.classList.toggle('empty', !cur);
+    const set = v => { paint(v); pick.classList.toggle('empty', !v); setLabelColor(kind, name, v); };
+    pick.addEventListener('input', () => { code.value = pick.value; code.classList.remove('bad'); set(pick.value); });
+    code.addEventListener('input', () => {
+      const t = code.value.trim();
+      if (!t) { code.classList.remove('bad'); set(''); return; }
+      const v = normHex(t);
+      code.classList.toggle('bad', !v);
+      if (v) { pick.value = v; set(v); }
+    });
+    const clear = h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${name}の色を外す`, onclick: () => { code.value = ''; code.classList.remove('bad'); set(''); } }, '外す');
+    return h('div', { class: 'cs-row' }, chip, h('div', { class: 'color-row' }, pick, code, clear));
+  };
+  openModal('色の設定',
+    h('p', { class: 'muted small' }, '年表・カレンダー・タイムライン・カードの色です。シナリオや出来事ごとに色を決めた場合はそちらが優先され、次にタグ、最後にジャンルの色が使われます。'),
+    h('h3', { class: 'sub' }, 'ジャンル'),
+    h('div', { class: 'cs-list' }, (CONFIG.genres || []).map(g => row('genre', g))),
+    h('h3', { class: 'sub' }, 'タグ'),
+    tags.length ? h('div', { class: 'cs-list' }, tags.map(t => row('tag', t))) : h('p', { class: 'muted small' }, 'まだタグがありません（シナリオや出来事にタグを付けるとここに出ます）'));
+}
+
+// ジャンルのバッジ（色が決めてあればその色で）
+export function genreBadge(g) {
+  const c = labelColor('genre', g);
+  return h('span', { class: 'badge genre', style: c ? { background: c, color: inkOn(c), borderColor: 'transparent' } : null }, g);
 }

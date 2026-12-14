@@ -5,7 +5,7 @@ import { customSections, openFieldManager } from './fields.js';
 import {
   S, views, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, listField, viewValue,
   queueSave, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, chipsField,
-  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal,
+  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal, genreBadge,
 } from './core.js';
 
 const KINDS = ['PC', 'NPC'];
@@ -153,7 +153,7 @@ function card(c) {
       h('span', { class: `badge ${c.kind === 'PC' ? 'pc' : 'npc'}` }, c.kind),
       c.owner && h('span', { class: 'badge kp', style: { '--c': memberColor(c.owner) } }, c.owner),
       c.status !== '存命' && h('span', { class: 'badge' }, c.status),
-      (c.genres || []).map(g => h('span', { class: 'badge genre' }, g)),
+      (c.genres || []).map(g => genreBadge(g)),
       c.visibility !== 'all' && h('span', { class: 'badge lock' }, '🔒 ' + visLabel(c.visibility))),
     h('h3', { class: 'card-title' }, charName(c), c.kana && h('small', { class: 'kana' }, c.kana)),
     sub && h('div', { class: 'muted small' }, sub),

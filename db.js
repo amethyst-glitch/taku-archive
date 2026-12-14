@@ -140,7 +140,7 @@ const BLANK = {
   sessions: () => ({
     title: '', system: 'エモクロア', status: '予定', kp: '', ccfolia_url: '', source_url: '', author: '',
     duration: '', play_dates: [], story_start: null, story_end: null, story_note: '', pc_ids: [], npc_ids: [],
-    handouts: '', entities: '', ending: '', outcome: '', growth: '', tags: [], memo: '', visibility: 'all',
+    handouts: '', entities: '', ending: '', outcome: '', growth: '', tags: [], memo: '', visibility: 'all', color: '',
   }),
   characters: () => ({
     kind: 'PC', genres: [], name: '', kana: '', owner: '', status: '存命', color: '', avatar: '', age: '',
@@ -150,13 +150,14 @@ const BLANK = {
   }),
   events: () => ({
     title: '', category: '出来事', year: null, month: null, day: null, end_year: null, end_month: null, end_day: null,
-    date_note: '', character_ids: [], session_id: null, description: '', tags: [], visibility: 'all',
+    date_note: '', character_ids: [], session_id: null, description: '', tags: [], visibility: 'all', color: '',
   }),
   messages: () => ({ body: '', author: '', read_by: [], likes: [], pinned: false }),
   memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, author: '', position: null }),
   house_rules: () => ({ title: '', system: '共通', category: '進行・その他', body: '', tags: [], visibility: 'all', position: null }),
   custom_fields: () => ({ kind: 'PC', label: '', type: 'text', options: [], secret: false, sort: 0 }),
   links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null }),
+  label_colors: () => ({ kind: 'tag', name: '', color: '' }),
 };
 
 function seed() {
@@ -239,6 +240,7 @@ function seed() {
   ].map(link);
   return {
     messages, memos, links,
+    label_colors: [{ ...BLANK.label_colors(), id: uid(), kind: 'genre', name: '遺書屋', color: '#e68aa6', created_at: now() }],
     house_rules,
     events,
     custom_fields: [f1, f2, f3, f4],
