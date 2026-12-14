@@ -15,7 +15,7 @@ const LABELS = {
   kind: '区分', genres: 'ジャンル', name: '名前', kana: '読み', owner: '担当PL', status: '状態', color: 'イメージカラー', avatar: '画像',
   age: '年齢', birth_year: '生年', birth_month: '誕生月', birth_day: '誕生日', gender: '性別', height: '身長', job: '職業',
   first_person: '一人称', nickname: '呼び名', appearance: '外見', personality: '性格', background: '経歴', likes: '好きなもの',
-  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', other_url: 'いあきゃら・その他', avatar_full: '画像（大）',
+  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', cs6_url: 'キャラシ 6版', cs_diff_url: 'キャラシ 差分', cs7_url: 'キャラシ 7版', other_url: 'いあきゃら・その他', base_date: '基準日', avatar_full: '画像（大）',
   tags: 'タグ', memo: 'メモ', coc: 'CoCキャラシ', emo: 'エモクロアキャラシ', extra: 'その他の項目', visibility: '公開範囲',
 };
 
@@ -32,6 +32,22 @@ export const charName = c => c?.name || '（名前未設定）';
 export function appearancesOf(id) {
   return S.sessions.filter(s => (s.pc_ids || []).includes(id) || (s.npc_ids || []).includes(id))
     .sort((a, b) => (a.story_start || '9999').localeCompare(b.story_start || '9999'));
+}
+// 生年月日（年・月・日）と基準日がそろっていれば、基準日の時点の年齢を計算する
+export function calcAge(c) {
+  if (!c?.birth_year || !c.birth_month || !c.birth_day || !c.base_date) return null;
+  const [y, m, d] = String(c.base_date).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  let a = y - c.birth_year;
+  if (m < c.birth_month || (m === c.birth_month && d < c.birth_day)) a--;
+  return a >= 0 ? a : null;
+}
+// 表示用の年齢：自動計算できればそれを、できなければ手入力の年齢
+export function ageText(c) {
+  const a = calcAge(c);
+  if (a != null) return `${a}歳`;
+  const t = String(c?.age ?? '').trim();
+  return !t ? '' : /^\d+$/.test(t) ? `${t}歳` : t;
 }
 export function birthdayText(c) {
   if (!c.birth_month || !c.birth_day) return '';
@@ -124,7 +140,7 @@ function menu(c, { inDetail } = {}) {
 
 function card(c) {
   const n = appearancesOf(c.id).length;
-  const sub = [c.age && `${c.age}歳`, c.job].filter(Boolean).join('・');
+  const sub = [ageText(c), c.job].filter(Boolean).join('・');
   const bd = birthdayText(c);
   return h('article', {
     class: 'card ccard', tabindex: '0', role: 'button', dataset: { key: `${T}:${c.id}` }, style: { '--c': c.color || memberColor(c.owner) },
@@ -180,6 +196,16 @@ async function newChar(kind) {
 function detail(c) {
   // 長い文章の欄は、太字・斜体・下線とURLのリンクが使える
   const f = (path, label, type, opt) => field(T, c, path, label, type, type === 'textarea' ? { ...opt, rich: true } : opt);
+  // 年齢の自動計算の案内（編集画面）。相方が生年月日や基準日を変えたときも書き直す
+  const ageHint = h('p', { class: 'muted small age-hint', dataset: { field: 'base_date' } });
+  const drawAge = () => {
+    const a = calcAge(find(T, c.id) || c);
+    ageHint.textContent = a != null
+      ? `生年月日と基準日から自動で計算：${a}歳（一覧と閲覧画面にはこちらが出ます）`
+      : '生年・誕生月・誕生日と基準日がそろうと、基準日の時点の年齢が自動で計算されます。そろわないときは手入力の年齢が出ます。';
+  };
+  ageHint._sync = () => drawAge();
+  drawAge();
   const stats = (prefix, defs) => h('div', { class: 'stat-grid' }, defs.map(([k, l]) => f(`${prefix}.${k}`, l, 'num', { cls: 'stat' })));
   return [
     h('section', { class: 'section' }, h('h2', {}, 'プロフィール'),
@@ -190,10 +216,13 @@ function detail(c) {
       h('div', { class: 'two' }, f('kind', '区分', 'select', { options: KINDS }), f('owner', '担当PL', 'select', { options: memberOptions() })),
       chipsField(T, c, 'genres', 'ジャンル（複数可）', GENRES()),
       h('div', { class: 'two' }, f('status', '状態', 'select', { options: CHAR_STATUSES }), visibilityField(T, c)),
-      h('div', { class: 'two' }, f('age', '年齢', 'text'), f('color', 'イメージカラー', 'color')),
       canEdit()
-        ? h('div', { class: 'three' }, f('birth_year', '生年（任意）', 'int', { ph: '1995' }), f('birth_month', '誕生月', 'int', { ph: '12' }), f('birth_day', '誕生日', 'int', { ph: '16' }))
+        ? h('div', { class: 'three' }, f('birth_year', '生年（任意）', 'int', { ph: '1995', onInput: drawAge }), f('birth_month', '誕生月', 'int', { ph: '12', onInput: drawAge }), f('birth_day', '誕生日', 'int', { ph: '16', onInput: drawAge }))
         : viewValue('誕生日', birthdayText(c) || (c.birth_year ? `${c.birth_year}年` : '')),
+      canEdit()
+        ? [h('div', { class: 'two' }, f('base_date', '基準日', 'date', { onInput: drawAge }), f('age', '年齢（手入力）', 'text')), ageHint]
+        : h('div', { class: 'two' }, viewValue('年齢', ageText(c)), f('base_date', '基準日', 'date')),
+      h('div', { class: 'two' }, f('color', 'イメージカラー', 'color')),
       h('div', { class: 'two' }, f('gender', '性別', 'text'), f('height', '身長', 'text')),
       h('div', { class: 'two' }, f('job', '職業', 'text'), f('first_person', '一人称', 'text')),
       f('nickname', '呼び名・あだ名', 'text')),
@@ -207,6 +236,9 @@ function detail(c) {
     h('section', { class: 'section' }, h('h2', {}, 'キャラシ'),
       canEdit() && h('p', { class: 'muted small' }, '技能値などの数値は、キャラッシュ／いあきゃら側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。'),
       f('charash_url', 'キャラッシュ', 'url', { ph: 'https://charash.jp/…' }),
+      f('cs6_url', '6版', 'url', { ph: 'https://…' }),
+      f('cs_diff_url', '差分', 'url', { ph: 'https://…' }),
+      f('cs7_url', '7版', 'url', { ph: 'https://…' }),
       f('other_url', 'いあきゃら・その他', 'url', { ph: 'https://iachara.com/…' })),
     customWrap(c),
     appearancesSection(c),

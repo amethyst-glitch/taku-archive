@@ -146,7 +146,7 @@ const BLANK = {
     kind: 'PC', genres: [], name: '', kana: '', owner: '', status: '存命', color: '', avatar: '', age: '',
     birth_year: null, birth_month: null, birth_day: null, gender: '', height: '', job: '', first_person: '',
     avatar_full: '', nickname: '', appearance: '', personality: '', background: '', likes: '', dislikes: '', relations: '',
-    catchphrase: '', charash_url: '', other_url: '', tags: [], memo: '', coc: {}, emo: {}, extra: {}, visibility: 'all',
+    catchphrase: '', charash_url: '', cs6_url: '', cs_diff_url: '', cs7_url: '', other_url: '', base_date: null, tags: [], memo: '', coc: {}, emo: {}, extra: {}, visibility: 'all',
   }),
   events: () => ({
     title: '', category: '出来事', year: null, month: null, day: null, end_year: null, end_month: null, end_day: null,
@@ -162,7 +162,7 @@ const BLANK = {
 function seed() {
   const mk = (table, o) => ({ ...BLANK[table](), id: uid(), created_at: now(), updated_at: now(), updated_by: 'ふみ', ...o });
   const akari = mk('characters', {
-    kind: 'PC', genres: ['探偵と刑事'], name: '朝霧 灯', kana: 'あさぎり あかり', owner: 'ふみ', color: '#e58fa8', age: '24', birth_year: 1995, birth_month: 12, birth_day: 16,
+    kind: 'PC', genres: ['探偵と刑事'], name: '朝霧 灯', kana: 'あさぎり あかり', owner: 'ふみ', color: '#e58fa8', age: '24', birth_year: 1995, birth_month: 12, birth_day: 16, base_date: '2019-08-12',
     gender: '女性', height: '158cm', job: '古書店員', first_person: 'わたし', personality: '穏やかだけど頑固。困っている人を放っておけない。',
     likes: '古い地図、ミルクティー', dislikes: '雷', catchphrase: '大丈夫、ちゃんと覚えてるから。', tags: ['続投'],
     emo: { body: '2', dex: '3', spirit: '4', senses: '3', intellect: '3', charm: '2', social: '1', luck: '2', hp: '12', hp_max: '12', mp: '8', mp_max: '8', reso: '3',

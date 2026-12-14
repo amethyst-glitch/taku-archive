@@ -545,3 +545,51 @@ do $$
 begin
   begin alter publication supabase_realtime add table public.links; exception when duplicate_object then null; end;
 end $$;
+
+-- ---------- 0.15：基準日・キャラシURL（6版／差分／7版） ----------
+alter table public.characters add column if not exists base_date    date;                      -- 基準日（この日の年齢を表示）
+alter table public.characters add column if not exists cs6_url      text not null default '';  -- キャラシ 6版
+alter table public.characters add column if not exists cs_diff_url  text not null default '';  -- キャラシ 差分
+alter table public.characters add column if not exists cs7_url      text not null default '';  -- キャラシ 7版
+
+-- 追加項目「基準日」「CS差分」「CS7版」に入っていた値を、上の専用の欄へ移して、その追加項目を削除する。
+-- 1回だけ動く（app_settings に印を残す）。削除した追加項目は「削除した項目を戻す」から戻せ、入力済みの値も extra に残ります。
+do $$
+declare
+  f record;
+  r record;
+begin
+  if exists (select 1 from public.app_settings where key = 'migration_0_15') then return; end if;
+
+  for f in select id, label from public.custom_fields where label in ('基準日', 'CS差分', 'CS7版') order by sort, created_at loop
+    if f.label = '基準日' then
+      for r in select id, trim(extra ->> f.id::text) as v from public.characters
+                where base_date is null and coalesce(extra ->> f.id::text, '') ~ '^\s*\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\s*$' loop
+        begin
+          update public.characters set base_date = make_date(
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 1)::int,
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 2)::int,
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 3)::int)
+           where id = r.id;
+        exception when others then null;  -- 2/30 のような日付は移さずにそのまま残す
+        end;
+      end loop;
+    elsif f.label = 'CS差分' then
+      update public.characters c set cs_diff_url = trim(c.extra ->> f.id::text)
+       where c.cs_diff_url = '' and coalesce(trim(c.extra ->> f.id::text), '') <> '';
+    else
+      update public.characters c set cs7_url = trim(c.extra ->> f.id::text)
+       where c.cs7_url = '' and coalesce(trim(c.extra ->> f.id::text), '') <> '';
+    end if;
+  end loop;
+
+  -- 形式が読めず移せなかった「基準日」が残っていれば、項目は消さずに残す（画面で確認できるように）
+  delete from public.custom_fields x
+   where x.label in ('CS差分', 'CS7版')
+      or (x.label = '基準日' and not exists (
+            select 1 from public.characters ch
+             where coalesce(ch.extra ->> x.id::text, '') <> ''
+               and ch.base_date is null));
+
+  insert into public.app_settings (key, value) values ('migration_0_15', now()::text);
+end $$;
