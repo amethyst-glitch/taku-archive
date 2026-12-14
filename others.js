@@ -5,8 +5,10 @@ import {
   updateFab, byPosition, moveInList, flushSaves, TAB_OF,
 } from './core.js';
 import { CHANGELOG } from './changelog.js';
+import { renderSongs, drawSongs, editSong } from './songs.js';
 
-const SEGS = [['update', 'Update'], ['message', 'Message'], ['memo', 'Memo']];
+const SEGS = [['update', 'Update'], ['message', 'Message'], ['memo', 'Memo'], ['songs', 'Songs']];
+const VIEWER_SEGS = ['update', 'songs'];   // 閲覧リンクの人に見せるもの
 const MEMO_COLORS = [['yellow', 'きいろ'], ['pink', 'ピンク'], ['blue', 'みずいろ'], ['green', 'みどり'], ['purple', 'むらさき']];
 const O = { seg: store.get('othersSeg', 'message'), showDone: false, editing: null };
 
@@ -25,12 +27,33 @@ export function paintUnread() {
   }
   const segB = document.querySelector('.others-seg [data-seg=message] .seg-badge');
   if (segB) { segB.textContent = n; segB.hidden = !n; }
+  paintAppBadge(n);
+}
+
+// ホーム画面のアプリのアイコンに、未読メッセージの数を出す（対応している端末だけ。アプリを開いている間に更新）
+function paintAppBadge(n) {
+  if (!isEditor() || !('setAppBadge' in navigator)) return;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+}
+const badgeAsk = () => isEditor() && 'setAppBadge' in navigator && typeof Notification !== 'undefined' && Notification.permission === 'default';
+function badgeNotice() {
+  if (!badgeAsk()) return null;
+  const box = h('div', { class: 'badge-ask' },
+    h('span', { class: 'small' }, 'ホーム画面のアイコンに未読の数を出せます（端末によっては通知の許可が必要です）'),
+    h('button', {
+      class: 'btn small', type: 'button',
+      onclick: async () => {
+        try { await Notification.requestPermission(); } catch { /* 対応していない端末 */ }
+        box.remove(); paintUnread();
+      },
+    }, '許可する'));
+  return box;
 }
 
 /* ---------------- 画面 ---------------- */
 function render(main) {
-  if (!isEditor() && O.seg !== 'update') O.seg = 'update';
-  const segs = isEditor() ? SEGS : SEGS.slice(0, 1);
+  if (!isEditor() && !VIEWER_SEGS.includes(O.seg)) O.seg = 'update';
+  const segs = isEditor() ? SEGS : SEGS.filter(([id]) => VIEWER_SEGS.includes(id));
   const seg = h('div', { class: 'seg seg-wide others-seg', role: 'tablist', 'aria-label': 'Others の種類' },
     segs.map(([id, label]) => h('button', {
       class: 'seg-btn' + (O.seg === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(O.seg === id), dataset: { seg: id },
@@ -40,6 +63,7 @@ function render(main) {
   main.replaceChildren(h('div', { class: 'rules-seg' }, seg), body);
   if (O.seg === 'update') renderUpdate(body);
   else if (O.seg === 'message') renderMessages(body);
+  else if (O.seg === 'songs') renderSongs(body);
   else renderMemos(body);
   paintUnread();
 }
@@ -51,13 +75,14 @@ function refresh() {
   if (O.seg === 'message') drawMessages();
   else if (O.seg === 'memo') drawMemos();
   else if (O.seg === 'update') drawActivity();
+  else if (O.seg === 'songs') drawSongs();
   paintUnread();
 }
 
 /* ================= Update ================= */
 const TABLE_LABEL = {
   sessions: 'シナリオ', characters: 'キャラ', events: '出来事', house_rules: 'ルール', quotes: '名台詞',
-  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ', links: 'リンク',
+  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ', links: 'リンク', songs: 'イメージソング',
 };
 const OP_LABEL = { INSERT: '追加', UPDATE: '編集', DELETE: '削除' };
 function nameOfSnap(t, s) {
@@ -133,6 +158,7 @@ function renderMessages(box) {
     } catch (e) { ta.value = body; toast('送れませんでした：' + e.message); }
   };
   box.replaceChildren(
+    badgeNotice(),
     h('div', { id: 'pinned', class: 'pinned' }),
     h('div', { id: 'msgs', class: 'msgs' }),
     h('form', { class: 'composer', onsubmit: e => { e.preventDefault(); send(); } },
@@ -295,6 +321,7 @@ async function removeMemo(m) {
 }
 
 views.others = {
-  render, refresh, add: addMemo, addLabel: 'メモを追加', canAdd: () => O.seg === 'memo',
+  render, refresh, add: () => (O.seg === 'songs' ? editSong(null) : addMemo()),
+  get addLabel() { return O.seg === 'songs' ? '曲を追加' : 'メモを追加'; }, canAdd: () => O.seg === 'memo' || O.seg === 'songs',
   isMessages: () => O.seg === 'message', drawMessages, markRead,
 };

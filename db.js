@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 
 const viewToken = new URLSearchParams(location.search).get('view') || '';
-const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links'];
+const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links', 'songs'];
 
 export async function createDB() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey) return new DemoDB();
@@ -156,7 +156,8 @@ const BLANK = {
   memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, author: '', position: null }),
   house_rules: () => ({ title: '', system: '共通', category: '進行・その他', body: '', tags: [], visibility: 'all', position: null }),
   custom_fields: () => ({ kind: 'PC', label: '', type: 'text', options: [], secret: false, sort: 0 }),
-  links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null }),
+  links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null, icon: '' }),
+  songs: () => ({ title: '', artist: '', url: '', character_ids: [], genres: [], note: '', visibility: 'all', position: null }),
   label_colors: () => ({ kind: 'tag', name: '', color: '' }),
 };
 
@@ -201,7 +202,7 @@ function seed() {
   const f2 = cf({ kind: 'both', label: 'テーマ曲', type: 'text', sort: 20 });
   const f3 = cf({ kind: 'NPC', label: '正体', type: 'textarea', secret: true, sort: 30 });
   const f4 = cf({ kind: 'NPC', label: '立場', type: 'select', options: ['味方', '中立', '敵対', '不明'], sort: 40 });
-  akari.extra = { [f1.id]: '白い灯台の夜のあと、海が少し苦手になった。', [f2.id]: '夜明けの歌' };
+  akari.extra = { [f1.id]: '白い灯台の夜のあと、海が少し苦手になった。', [f2.id]: '' };
   keeper.extra = { [f3.id]: '実は100年前から灯台を守っている存在。', [f4.id]: '中立' };
   const ev = o => mk('events', o);
   const events = [
@@ -240,6 +241,7 @@ function seed() {
   ].map(link);
   return {
     messages, memos, links,
+    songs: [{ ...BLANK.songs(), id: uid(), created_at: now(), updated_at: now(), title: '夜明けの歌', artist: 'サンプル', character_ids: [akari.id, mio.id], genres: ['探偵と刑事'], note: '白い灯台の夜のエンディングに', position: 10 }],
     label_colors: [{ ...BLANK.label_colors(), id: uid(), kind: 'genre', name: '遺書屋', color: '#e68aa6', created_at: now() }],
     house_rules,
     events,

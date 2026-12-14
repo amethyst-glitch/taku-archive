@@ -2,6 +2,7 @@
 import { h, $, fmtDate, store, toast } from './util.js';
 import { CONFIG } from './config.js';
 import { customSections, openFieldManager } from './fields.js';
+import { charSongsSection } from './songs.js';
 import {
   S, views, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, listField, viewValue,
   queueSave, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, chipsField,
@@ -242,6 +243,7 @@ function detail(c) {
       f('other_url', 'いあきゃら・その他', 'url', { ph: 'https://iachara.com/…' })),
     customWrap(c),
     appearancesSection(c),
+    charSongsSection(c),
     h('section', { class: 'section' }, h('h2', {}, 'メモ'),
       f('tags', 'タグ', 'tags', { ph: '例：続投、探索者、エモクロア' }),
       f('memo', 'メモ', 'textarea', { rows: 3 })),
@@ -359,7 +361,7 @@ function showImage(c) {
 }
 
 // 画像を縮小・圧縮する（JPEG）。square=true なら正方形に切り抜く（縦長の絵は少し上寄りで切る）
-function resizeImage(file, max, square) {
+export function resizeImage(file, max, square) {
   return new Promise((resolve, reject) => {
     if (file.type && !file.type.startsWith('image/')) { reject(new Error('画像ファイルを選んでください')); return; }
     const img = new Image();
