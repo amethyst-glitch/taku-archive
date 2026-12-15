@@ -826,6 +826,19 @@ textarea { field-sizing: content; min-height: 40px; }
 /* 縦は自分では動かせず、横の位置に合わせて .tl-rows をずらす。overflow: clip は名前の追従（sticky）を壊さない */
 .tl-view { position: relative; overflow: hidden; overflow: clip; }
 .tl-grid { position: absolute; inset: 0; pointer-events: none; }
+/* スクロールに連動するアニメーションが使えるブラウザでは、縦のずれを指の動きと同時に描く */
+.tl-rows.sda { animation: tl-slide linear both; animation-timeline: scroll(nearest inline); }
+/* 行が枠の上に出た、期間のある項目（終わりの時期まで見えるように、枠の上端に細い線で残す） */
+.tl-pins { position: absolute; left: 0; top: 0; z-index: 2; }
+.tl-clip { position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; overflow: clip; }
+.tl-pin {
+  position: absolute; height: 14px; border: 0; padding: 0; border-radius: 4px; display: flex; align-items: center; cursor: pointer;
+  font: inherit; --c0: var(--accent); background: var(--c, var(--c0)); opacity: .92; box-shadow: 0 1px 0 var(--surface);
+}
+.tl-pin.t-event { --c0: var(--ok); } .tl-pin.t-birth { --c0: var(--pink); }
+.tl-pin.k-fuzzy { background: color-mix(in srgb, var(--c, var(--c0)) 30%, var(--surface)); border: 1px dashed color-mix(in srgb, var(--c, var(--c0)) 70%, transparent); }
+.tl-pin span { position: sticky; left: 0; padding: 0 6px; font-size: .62em; font-weight: 700; line-height: 1; white-space: nowrap; color: var(--accent-ink); }
+.tl-pin.k-fuzzy span { color: var(--ink); }
 .tl-line { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); }
 .tl-line.yr { background: color-mix(in srgb, var(--accent) 35%, var(--line)); width: 2px; }
 .tl-item {

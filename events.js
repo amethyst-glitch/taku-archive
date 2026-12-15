@@ -380,7 +380,10 @@ function calWeeks(y, m, first, spans, days) {
 let tlItems = [], tlScroll = null;
 let tlFree = false;   // タイムラインを横に動かせる状態か（「スクロール」ボタン）
 const DAY = 864e5;
-const TL_ROW = 30, TL_HEAD = 40;
+const TL_ROW = 30, TL_HEAD = 40, TL_PIN_H = 16, TL_PINS = 4;
+const SDA_OK = typeof CSS !== 'undefined' && !!CSS.supports?.('animation-timeline: scroll(nearest inline)');
+let tlStyleEl = null;
+const tlStyle = () => tlStyleEl || (tlStyleEl = document.head.appendChild(document.createElement('style')));
 
 // 年表の項目を、タイムライン上の「始まり〜終わり」にする
 function tlSpan(it) {
@@ -461,14 +464,60 @@ function drawTimeline() {
     const span = rowStart[hi] - rowStart[lo];
     return lo + (span > 0 ? (c - rowStart[lo]) / span : 0);
   };
+  const vw = () => scroll.clientWidth || yearW;
+  let bandH = 0;   // 枠の上端に、細い線を並べるための場所（重ならないように、行の並びはその下から）
+  const offAt = L => Math.min(maxOff + bandH, Math.max(0, (centerLane(L, L + vw()) + 0.5) * TL_ROW + 5 - (viewH - bandH) / 2));
+
+  // 期間のある項目で、行が枠の上に出てしまったものは、枠の上端に細い線で残す（終わりの時期まで見えるように）
+  const spans = placed.filter(p => p.sp.kind !== 'point' && p.w > 8);
+  const pinsEl = h('div', { class: 'tl-pins' });
+  let pinKey = '';
+  const pinList = L => {
+    const R = L + vw(), off = offAt(L);
+    return spans.filter(p => p.x < R - 4 && p.x + p.w > L + 4 && p.lane * TL_ROW + 5 + 22 <= off + 2).slice(-TL_PINS);
+  };
+  const measureBand = () => {   // 横のどこかで線が出るなら、その最大の本数ぶんの場所をとる
+    if (!spans.length) return;
+    bandH = TL_PINS * TL_PIN_H + 4;
+    const max = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+    let most = 0;
+    for (let i = 0; i <= 300; i++) most = Math.max(most, pinList((max * i) / 300).length);
+    bandH = most ? most * TL_PIN_H + 4 : 0;
+    rowsClip.style.top = `${bandH}px`;
+  };
+  const updatePins = L => {
+    const list = pinList(L);
+    const key = list.map(p => p.lane).join(',');
+    if (key === pinKey) return;
+    pinKey = key;
+    pinsEl.replaceChildren(...list.map((p, i) => h('button', {
+      class: `tl-pin t-${p.it.type} k-${p.sp.kind}`, type: 'button',
+      style: { left: `${p.x}px`, width: `${p.w}px`, top: `${i * TL_PIN_H + 2}px`, '--c': p.it.color || null },
+      title: `${p.it.title}（${p.it.y}年 ${dateLabel(p.it)}）`, onclick: () => p.it.open(),
+    }, h('span', { style: p.it.color && p.sp.kind === 'bar' ? { color: inkOn(p.it.color) } : null }, p.it.title))));
+  };
+
+  // 縦のずれは、使えるブラウザでは「スクロールに連動するアニメーション」で描く（指の動きと同じ瞬間に動き、カクつかない）。
+  // 使えないブラウザでは、スクロールのたびに計算してずらす
+  let sda = false;
+  const setupSlide = () => {
+    const max = scroll.scrollWidth - scroll.clientWidth;
+    sda = !!(SDA_OK && max > 0);
+    rowsEl.classList.toggle('sda', sda);
+    if (!sda) return;
+    const n = Math.min(1200, Math.max(2, Math.ceil(max / 8)));
+    let kf = '';
+    for (let i = 0; i <= n; i++) kf += `${((i / n) * 100).toFixed(4)}%{transform:translateY(${(-offAt((i / n) * max)).toFixed(1)}px)}`;
+    tlStyle().textContent = `@keyframes tl-slide{${kf}}`;
+  };
   let raf = 0;
   const slide = () => {
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      const L = scroll.scrollLeft, R = L + scroll.clientWidth;
-      const off = Math.min(maxOff, Math.max(0, (centerLane(L, R) + 0.5) * TL_ROW + 5 - viewH / 2));
-      rowsEl.style.transform = `translateY(${-off}px)`;
+      const L = scroll.scrollLeft;
+      if (!sda) rowsEl.style.transform = `translateY(${-offAt(L)}px)`;
+      updatePins(L);
     });
   };
   const bars = placed.map(({ it, sp, x, w, inside, lane }) => {
@@ -490,6 +539,7 @@ function drawTimeline() {
     jumpSel.value = String(Math.min(y1, Math.max(y0, y)));
   };
   const rowsEl = h('div', { class: 'tl-rows', style: { width: `${W}px`, height: `${H}px` } }, bars);
+  const rowsClip = h('div', { class: 'tl-clip', style: { width: `${W}px` } }, rowsEl);   // 線の場所の下だけに行を見せる
   const scroll = h('div', {
     class: 'tl-scroll',
     onscroll: e => { slide(); tlScroll = [e.target.scrollLeft, 0]; syncYear(); },
@@ -498,7 +548,7 @@ function drawTimeline() {
       h('div', { class: 'tl-head', style: { width: `${W}px`, height: `${TL_HEAD}px` } }, head),
       h('div', { class: 'tl-view', style: { width: `${W}px`, height: `${viewH}px` } },
         h('div', { class: 'tl-grid', style: { width: `${W}px` } }, grid),
-        rowsEl)));
+        rowsClip, pinsEl)));
   // 横スクロールは「スクロール」を押しているあいだだけ（画面を左右にスワイプしてタブを移る操作とぶつからないように）
   const paintFree = () => {
     scroll.classList.toggle('free', tlFree);
@@ -514,6 +564,8 @@ function drawTimeline() {
   box.replaceChildren(h('div', { class: 'tl-jump' }, freeBtn, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
   // 前に見ていた位置か、カレンダーで見ている年から始める
   // 絞り込みなどで並ぶ項目が変わっても、横の位置はそのまま（縦は横の位置から決まる）
+  measureBand();
+  setupSlide();
   if (tlScroll) { scroll.scrollLeft = tlScroll[0]; slide(); }
   else goYear(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1);
   syncYear();
