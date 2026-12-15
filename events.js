@@ -440,28 +440,34 @@ function drawTimeline() {
   const goYear = y => { scroll.scrollLeft = xOf(Date.UTC(y, 0, 1) / DAY); slide(); };
 
   // 縦には自分で動かせない。横の位置から縦の位置を計算して、行の並びをずらす（斜め下に進む）。
-  // 「その位置より右に続いている項目のうち、いちばん上の行」を、直前の1画面ぶんで平均してなめらかにする。
-  // 平均は今より左の位置だけでとるので、画面に入っている項目が上に隠れることはない
-  const byRight = [...placed].sort((a, b) => a.right - b.right);
-  const minLaneFrom = new Array(byRight.length + 1).fill(rowNo);
-  for (let i = byRight.length - 1; i >= 0; i--) minLaneFrom[i] = Math.min(minLaneFrom[i + 1], byRight[i].lane);
-  const firstLane = L => {   // 右端が L 以上の項目のうち、いちばん上の行
-    let lo = 0, hi = byRight.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (byRight[mid].right < L) lo = mid + 1; else hi = mid; }
-    return minLaneFrom[lo];
-  };
-  // 見える高さは12行ぶんまで（画面の6割を超えない）。縦は自分では動かさないので、空白が広がりすぎないように
-  const viewH = Math.min(H, TL_ROW * 12 + 8, Math.max(TL_ROW * 4, Math.round(window.innerHeight * 0.62) - TL_HEAD));
+  // 各行の「始まりの位置」（その行のいちばん左の項目）をなぞる折れ線で、画面の真ん中の時期に始まった行が
+  // 枠の縦の真ん中に来るようにする。行の始まりは上の行ほど早いので、右へ進むほど必ず下がり、途中で跳ばない。
+  // 項目が詰まっている時期は速く、すいている時期はゆっくり下がる
+  const viewH = Math.min(H, Math.max(TL_ROW * 4, Math.round(window.innerHeight * 0.62) - TL_HEAD));
   const maxOff = Math.max(0, H - viewH);
+  const rowStart = [];
+  for (const p of placed) if (rowStart[p.lane] == null) rowStart[p.lane] = p.x;
+  // 1画面の幅でならす（項目が詰まった時期で急に下がりすぎないように）
+  const centerLane = (L, R) => {
+    let sum = 0;
+    for (let k = 0; k <= 16; k++) sum += laneAt(L + ((R - L) * k) / 16);
+    return sum / 17;
+  };
+  const laneAt = c => {
+    if (c <= rowStart[0]) return 0;
+    if (c >= rowStart[rowNo]) return rowNo;
+    let lo = 0, hi = rowNo;   // rowStart[lo] <= c < rowStart[hi]
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (rowStart[mid] <= c) lo = mid; else hi = mid; }
+    const span = rowStart[hi] - rowStart[lo];
+    return lo + (span > 0 ? (c - rowStart[lo]) / span : 0);
+  };
   let raf = 0;
   const slide = () => {
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      const L = scroll.scrollLeft, Wv = scroll.clientWidth, N = 12;
-      let sum = 0;
-      for (let k = 0; k < N; k++) sum += firstLane(L - (Wv * k) / N);
-      const off = Math.min(maxOff, Math.max(0, (sum / N) * TL_ROW - 4));
+      const L = scroll.scrollLeft, R = L + scroll.clientWidth;
+      const off = Math.min(maxOff, Math.max(0, (centerLane(L, R) + 0.5) * TL_ROW + 5 - viewH / 2));
       rowsEl.style.transform = `translateY(${-off}px)`;
     });
   };
