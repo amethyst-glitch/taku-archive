@@ -359,3 +359,32 @@ export const SKILL_MAP = [
   ['作る', '変装', '（技巧などで代用）', '変装', '変装'],
   ['運', '運の良さ', '＊幸運・★強運', '幸運（POW×5）', '幸運'],
 ];
+
+/* =================== 編集できる形（rule_cards テーブルの行）にする =================== */
+// 0.27 から、Emoklore・CoC のルールの要点はアプリの中で編集でき、DB の rule_cards テーブルに入っています。
+// ここの EMO_RULES / COC_RULES は、最初に入れる内容（schema.sql の 0.27 の部分と同じ）と、
+// デモモード・schema.sql をまだ実行していないときの表示に使います。
+// 項目（items）は { 項目のID: { k: 見出し, v: 内容（CoC では共通）, v6: 6版, v7: 7版, pos: 並び順 } } の形です。
+export function defaultCards(system) {
+  const src = system === 'coc' ? COC_RULES : EMO_RULES;
+  return src.map((r, i) => ({
+    system, title: r.title, lead: r.lead, position: (i + 1) * 10,
+    items: Object.fromEntries(r.items.map(([k, v], j) => [`i${j + 1}`, system === 'coc'
+      ? { k, v: v.both || '', v6: v.v6 || '', v7: v.v7 || '', pos: (j + 1) * 10 }
+      : { k, v, pos: (j + 1) * 10 }])),
+  }));
+}
+
+/* =================== 技能一覧を編集できる形（skill_rows テーブルの行）にする =================== */
+// 0.28 から、技能一覧もアプリの中で編集でき、DB の skill_rows テーブルに入っています（1技能が1行）。
+// ここの EMO_SKILLS / COC_SKILLS / SKILL_MAP は、最初に入れる内容（schema.sql の 0.28 の部分と同じ）と、
+// デモモード・schema.sql をまだ実行していないときの表示に使います。
+// 列：list（'emoklore' / 'coc' / 'all'）、grp（グループ）、name（技能名）、val（判定値）、note（用途）、emo・v6・v7（各システムの技能名）
+export function defaultSkills() {
+  const rows = [];
+  const push = (list, o) => rows.push({ list, grp: '', name: '', val: '', note: '', emo: '', v6: '', v7: '', ...o, position: (rows.filter(r => r.list === list).length + 1) * 10 });
+  for (const [grp, name, val, note] of EMO_SKILLS) push('emoklore', { grp, name, val, note });
+  for (const [grp, v6, v7, note] of COC_SKILLS) push('coc', { grp, v6, v7, note });
+  for (const [grp, note, emo, v6, v7] of SKILL_MAP) push('all', { grp, note, emo, v6, v7 });
+  return rows;
+}

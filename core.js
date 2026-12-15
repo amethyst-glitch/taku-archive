@@ -7,14 +7,14 @@ export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, {
 
 export const S = {
   db: null, me: null, members: [],
-  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], label_colors: [], songs: [], lines: [], latestQuotes: [],
+  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], label_colors: [], songs: [], rule_cards: [], skill_rows: [], latestQuotes: [],
   tab: 'main', open: null, presence: [],
   mode: 'view',          // 詳細画面：'view'（閲覧） / 'edit'（編集）
 };
 export const views = {};            // タブID → { render, refresh, titleOf, detail }
-export const TAB_OF = { sessions: 'scenario', characters: 'character', events: 'events', house_rules: 'rules' };
-const PREFIX = { sessions: 's', characters: 'c', events: 'e', house_rules: 'h' };
-const TABLE_OF_PREFIX = { s: 'sessions', c: 'characters', e: 'events', h: 'house_rules' };
+export const TAB_OF = { sessions: 'scenario', characters: 'character', events: 'events', house_rules: 'rules', rule_cards: 'rules', skill_rows: 'rules' };
+const PREFIX = { sessions: 's', characters: 'c', events: 'e', house_rules: 'h', rule_cards: 'r', skill_rows: 'k' };
+const TABLE_OF_PREFIX = { s: 'sessions', c: 'characters', e: 'events', h: 'house_rules', r: 'rule_cards', k: 'skill_rows' };
 
 export const isEditor = () => S.me?.role === 'editor';
 export const canEdit = () => isEditor() && S.mode === 'edit';
@@ -108,7 +108,7 @@ export function closeDetail() {
   else { history.replaceState(null, '', location.pathname + location.search); route(); }
 }
 export function route() {
-  const m = location.hash.match(/^#([sceh])=([\w-]+)$/);
+  const m = location.hash.match(/^#([scehrk])=([\w-]+)$/);
   S.open = m ? { table: TABLE_OF_PREFIX[m[1]], id: m[2] } : null;
   S.mode = S._nextMode || 'view';
   S._nextMode = null;
@@ -216,8 +216,9 @@ function enableSwipeClose(overlay, sheet) {
 
 /* ---------------- 自動保存 ---------------- */
 const pending = {};   // "table:id" → { 列: 値 }
-const mergeKeys = {}; // "table:id" → { 列: Set(中のキー) }  … coc / emo / extra はキー単位で保存する
+const mergeKeys = {}; // "table:id" → { 列: Set(中のキー) }  … coc / emo / extra とルールの項目（rule_cards.items）はキー単位で保存する
 const MERGE_COLS = ['coc', 'emo', 'extra'];
+const isMergeCol = (table, col) => MERGE_COLS.includes(col) || (table === 'rule_cards' && col === 'items');
 let saveTimer = null, saving = false;
 
 export const pendingFor = (table, id) => pending[`${table}:${id}`];
@@ -238,7 +239,7 @@ export function savePath(table, id, path, v) {
   if (!rest.length) return queueSave(table, id, top, v);
   const obj = structuredClone(find(table, id)?.[top] || {});
   setPath(obj, rest, v);
-  if (MERGE_COLS.includes(top)) ((mergeKeys[`${table}:${id}`] ||= {})[top] ||= new Set()).add(rest[0]);
+  if (isMergeCol(table, top)) ((mergeKeys[`${table}:${id}`] ||= {})[top] ||= new Set()).add(rest[0]);
   queueSave(table, id, top, obj);
 }
 
@@ -675,7 +676,7 @@ export function syncDetail(table, ent) {
 
 /* ---------------- 同時に開いている人の表示 ---------------- */
 export function paintPresence() {
-  document.querySelectorAll('.card[data-key]').forEach(c => {
+  document.querySelectorAll('.card[data-key], .rule-card[data-key]').forEach(c => {
     const who = [...new Set(S.presence.filter(p => p.target === c.dataset.key).map(p => p.name))];
     const el = c.querySelector('.card-presence');
     if (el) el.textContent = who.length ? `● ${who.join('・')} が開いています` : '';
@@ -739,6 +740,7 @@ async function restoreEntry(e, msg) {
     await flushSaves();
     await S.db.restore(e);
     await Promise.all(['sessions', 'characters', 'events', 'house_rules', 'links'].map(reloadTable));
+    if (['rule_cards', 'skill_rows'].includes(e.table_name)) await reloadTable(e.table_name);
     refreshList(); renderDetail();
     toast('元に戻しました');
   } catch (err) { toast('戻せませんでした：' + err.message); }
@@ -837,7 +839,7 @@ export async function duplicate(table, ent, rename) {
 /* ---------------- 左から出るドロワー（絞り込み） ---------------- */
 export function openDrawer(title, ...content) {
   closeDrawer();
-  const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-label': title },
+  const panel = h('aside', { class: 'drawer', role: 'dialog', 'aria-label': title, tabindex: '-1' },
     h('div', { class: 'drawer-head' }, h('h2', {}, title), h('button', { class: 'btn ghost small', type: 'button', onclick: closeDrawer }, '閉じる')),
     h('div', { class: 'drawer-body' }, content));
   const shade = h('div', { class: 'drawer-shade', onclick: closeDrawer });
@@ -848,7 +850,9 @@ export function openDrawer(title, ...content) {
   let x0 = null;
   panel.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
   panel.addEventListener('touchend', e => { if (x0 != null && x0 - e.changedTouches[0].clientX > 70) closeDrawer(); x0 = null; });
-  panel.querySelector('select, input, button.tchip')?.focus({ preventScroll: true });
+  // 開いたときは、どの欄も選ばれていない状態にする（最初の欄に枠が出ているのに、押してもプルダウンが出ないことがあったため）。
+  // キーボードの操作のために、パネルそのものにだけフォーカスを置く（枠は出さない）
+  panel.focus({ preventScroll: true });
 }
 export function closeDrawer() {
   document.querySelectorAll('.drawer, .drawer-shade').forEach(el => {
@@ -859,8 +863,19 @@ export function closeDrawer() {
 export const drawerOpen = () => !!document.querySelector('.drawer.open');
 
 // 一覧の上の「☰ 絞り込み」＋検索バー
+// 下にスクロールしても画面の上に残る（高さは --topbar-h に入れて、年の見出しなどをその下に並べる）
+let topbarObserver = null;
+function watchTopbar(el) {
+  if (typeof ResizeObserver === 'undefined') return;
+  topbarObserver?.disconnect();
+  topbarObserver = new ResizeObserver(() => {
+    const hh = el.isConnected ? el.offsetHeight : 0;
+    document.documentElement.style.setProperty('--topbar-h', hh + 'px');
+  });
+  topbarObserver.observe(el);
+}
 export function topBar({ q, placeholder, onSearch, onMenu, activeCount, onClear, summary }) {
-  return h('div', { class: 'topbar' },
+  const bar = h('div', { class: 'topbar' },
     h('div', { class: 'topbar-row' },
       h('button', { class: 'btn menu-btn', type: 'button', 'aria-label': '絞り込みとメニュー', onclick: onMenu },
         h('span', { class: 'burger', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
@@ -869,6 +884,8 @@ export function topBar({ q, placeholder, onSearch, onMenu, activeCount, onClear,
       h('input', { type: 'search', class: 'search', placeholder, value: q, oninput: e => onSearch(e.target.value) })),
     h('div', { class: 'active-filters', hidden: !summary },
       h('span', {}, summary || ''), h('button', { class: 'linklike small', type: 'button', onclick: onClear }, '解除')));
+  watchTopbar(bar);
+  return bar;
 }
 export function updateTopBar(count, summary) {
   const c = $('.topbar .menu-count');

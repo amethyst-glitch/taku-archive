@@ -37,7 +37,7 @@ async function main() {
   if (S.me.role === 'none') return renderLogin();
   if (S.me.role === 'nomember') return renderNoMember();
   S.members = await S.db.members();
-  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('lines').catch(() => { S.lines = []; }), loadQuotes()]);
+  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('rule_cards').catch(() => { S.rule_cards = null; }), reloadTable('skill_rows').catch(() => { S.skill_rows = null; }), loadQuotes()]);
   const saved = store.get('tab', 'main');
   S.tab = TABS.some(t => t.id === saved) ? saved : 'main';
   renderApp();
@@ -151,7 +151,7 @@ function renderHeader() {
       class: 'user-switch', 'aria-label': 'デモ用：ログイン中の人を切り替え',
       onchange: async () => {
         await flushSaves(); S.db.setUser(sel.value); S.me.name = sel.value;
-        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('lines').catch(() => { S.lines = []; }), loadQuotes()]);
+        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('rule_cards').catch(() => { S.rule_cards = null; }), reloadTable('skill_rows').catch(() => { S.skill_rows = null; }), loadQuotes()]);
         renderTab(); route(); toast(`${sel.value} として表示中`);
       },
     }, S.members.map(m => h('option', { value: m }, m)));
@@ -198,7 +198,7 @@ async function refetchRow(table, id) {
   } catch (e) { console.warn(e); }
 }
 function onRemote(table, ev, nw, old) {
-  if (['sessions', 'characters', 'events', 'house_rules'].includes(table)) {
+  if (['sessions', 'characters', 'events', 'house_rules', 'rule_cards', 'skill_rows'].includes(table)) {
     if (ev === 'DELETE') {
       S[table] = S[table].filter(x => x.id !== old.id);
       if (S.open?.table === table && S.open.id === old.id) { closeDetail(); toast('削除されました（ゴミ箱から戻せます）'); }
@@ -239,14 +239,6 @@ function onRemote(table, ev, nw, old) {
       if (i >= 0) S.songs[i] = merged; else S.songs.push(merged);
     }
     refreshSongViews();
-  } else if (table === 'lines') {
-    if (ev === 'DELETE') S.lines = S.lines.filter(x => x.id !== old.id);
-    else {
-      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
-      const i = S.lines.findIndex(x => x.id === nw.id);
-      if (i >= 0) S.lines[i] = merged; else S.lines.push(merged);
-    }
-    if (S.tab === 'main' && !S.open) refreshList();
   } else if (table === 'label_colors') {
     if (ev === 'DELETE') S.label_colors = S.label_colors.filter(x => x.id !== old.id);
     else {
@@ -271,7 +263,7 @@ function onRemote(table, ev, nw, old) {
 }
 
 async function reloadAll() {
-  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('lines').catch(() => { S.lines = []; }), loadQuotes()]); }
+  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), reloadTable('rule_cards').catch(() => { S.rule_cards = null; }), reloadTable('skill_rows').catch(() => { S.skill_rows = null; }), loadQuotes()]); }
   catch (e) { console.error(e); return; }
   refreshList();
   paintUnread();
