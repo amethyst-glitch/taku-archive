@@ -221,7 +221,7 @@ function detail(c) {
         ? h('div', { class: 'three' }, f('birth_year', '生年（任意）', 'int', { ph: '1995', onInput: drawAge }), f('birth_month', '誕生月', 'int', { ph: '12', onInput: drawAge }), f('birth_day', '誕生日', 'int', { ph: '16', onInput: drawAge }))
         : viewValue('誕生日', birthdayText(c) || (c.birth_year ? `${c.birth_year}年` : '')),
       canEdit()
-        ? [h('div', { class: 'two' }, f('base_date', '基準日', 'date', { onInput: drawAge }), f('age', '年齢（手入力）', 'text')), ageHint]
+        ? [h('div', { class: 'two-wide' }, f('base_date', '基準日', 'date', { onInput: drawAge }), f('age', '年齢（手入力）', 'text')), ageHint]
         : h('div', { class: 'two' }, viewValue('年齢', ageText(c)), f('base_date', '基準日', 'date')),
       h('div', { class: 'two' }, f('color', 'イメージカラー', 'color')),
       h('div', { class: 'two' }, f('gender', '性別', 'text'), f('height', '身長', 'text')),

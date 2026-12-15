@@ -73,6 +73,10 @@ input:not([type=file]):not([type=checkbox]), select, textarea {
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
 }
 input[type=color] { padding: .2em; height: 38px; cursor: pointer; }
+/* iPhone の Safari では日付の欄が中身の幅より縮まず、となりの欄にはみ出すため、枠の幅に収める */
+input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; }
+.field { min-width: 0; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 textarea { resize: vertical; line-height: 1.65; }
 input:focus, select:focus, textarea:focus, .btn:focus-visible, .card:focus-visible, .tile:focus-visible {
