@@ -27,10 +27,10 @@ const TABS = [
 /* ---------------- 色の着せ替え（端末ごとに覚える） ----------------
    色の中身は style.css の :root[data-theme="…"]。最初の読み込みでちらつかないよう、index.html でも先に data-theme を付けている */
 const THEMES = [
+  { id: 'lavender', label: 'ラベンダー', dot: '#9a7fd6' },
   { id: 'pink', label: 'ピンク', dot: '#CA495C' },
   { id: 'pistachio', label: 'ピスタチオ', dot: '#548235' },
   { id: 'charcoal', label: 'チャコール', dot: '#4E454A' },
-  { id: 'lavender', label: 'ラベンダー', dot: '#8366BC' },
   { id: 'aqua', label: '水色', dot: '#467F81' },
 ];
 const DEFAULT_THEME = 'lavender';

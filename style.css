@@ -1,47 +1,40 @@
 /*
   VOICE  : 仲間内のTRPGノート。やわらかく、読みやすく、少しかわいく
   FONT   : Zen Maru Gothic（丸ゴシック）。本文は小さめ、行間ゆったり
-  COLOUR : 着せ替え（0.31〜）。ピンク／ピスタチオ／チャコール／ラベンダー（初期）／水色。
+  COLOUR : 着せ替え（0.31〜）。ラベンダー（初期）／ピンク／ピスタチオ／チャコール／水色。
+           ラベンダーだけは 0.30 までの色味（薄いピンクがかった白地＋ラベンダー／夜は深い紫、ロゴの星はピンク）のまま
            それぞれ ライト＝やさしい地色＋読みやすい濃さのアクセント（ボタンの文字は白）、ダーク＝その色をほんのり混ぜた黒＋明るいアクセント。
            <html data-theme="…"> で切り替える。メモの色・状態のバッジ・シナリオやタグ・ジャンル・キャラ・ふみ／さよの色など、
            意味のある色は着せ替えの対象にしない（--accent 系の変数を使わない）
            --accent：ボタンなどの塗り ／ --accent-text：文字に使うアクセント ／ --accent-ink：アクセントの塗りの上の文字 ／ --accent-soft：薄い下地
   LAYOUT : スマホは1列、PCは2〜3列。横スクロールは作らない
 */
-/* 初期の色（ラベンダー） */
+/* 初期の色（ラベンダー）：0.30 までの色味のまま（0.32 で戻した） */
 :root {
-  --bg: #FCF7F4;
-  --surface: #FFFFFF;
-  --surface-2: #F5EEF0;
-  --ink: #3B3442;
-  --muted: #857C90;
-  --line: #ECE2E6;
-  --accent: #8366BC;
-  --accent-text: #7259A8;
-  --accent-soft: #EEE8F8;
-  --accent-ink: #FFFFFF;
+  --bg: #faf6f8;
+  --surface: #ffffff;
+  --surface-2: #f5eff4;
+  --ink: #3b3442;
+  --muted: #8b8294;
+  --line: #ede4eb;
+  --accent: #9a7fd6;
+  --accent-text: #9a7fd6;
+  --accent-soft: #efe9fb;
+  --accent-ink: #ffffff;
   --pink: #e68aa6;
   --danger: #d0566a;
   --ok: #3f9a72;
   --radius: 16px;
-  --shadow: 0 1px 2px rgba(60, 45, 55, .05), 0 6px 18px rgba(60, 45, 55, .06);
+  --shadow: 0 1px 2px rgba(80, 50, 90, .05), 0 6px 18px rgba(80, 50, 90, .06);
   --tabbar-h: 58px;
   --header-h: 48px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1C1A22;
-    --surface: #26232F;
-    --surface-2: #2F2B3A;
-    --ink: #F1ECF5;
-    --muted: #A79FB2;
-    --line: #3A3546;
-    --accent: #BDA9EA;
-    --accent-text: #CBBBF2;
-    --accent-soft: #352E4C;
-    --accent-ink: #1C1A22;
-    --pink: #f19bb6; --danger: #ff8796; --ok: #6fd3a3;
+    --bg: #1c1a22; --surface: #26232f; --surface-2: #2f2b3a; --ink: #f1ecf5; --muted: #a79fb2;
+    --line: #3a3546; --accent: #b9a2ff; --accent-text: #b9a2ff; --accent-soft: #352e4c; --accent-ink: #1c1a22; --pink: #f19bb6;
+    --danger: #ff8796; --ok: #6fd3a3;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
     color-scheme: dark;
   }
@@ -606,6 +599,8 @@ details.section[open] > summary > .muted { display: none; }
 .login { max-width: 360px; margin: 12vh auto; padding: 0 1.2rem; text-align: center; }
 .login h1 { margin-bottom: 1.4rem; }
 .login h1::before { content: '✦ '; color: var(--accent); }
+/* ラベンダー（初期の色）のときだけ、ロゴの星は 0.30 までと同じピンク */
+:root:not([data-theme]) .brand::before, :root:not([data-theme]) .login h1::before { color: var(--pink); }
 .login form { display: grid; gap: .6rem; margin-bottom: 1rem; }
 
 /* 通知 */
