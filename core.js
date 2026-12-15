@@ -1,6 +1,6 @@
 // 各タブで共通の仕組み：状態、画面遷移、自動保存、入力欄、履歴、ダイアログ
 import { CONFIG } from './config.js';
-import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText } from './util.js';
+import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText, normDate } from './util.js';
 
 export const STATUSES = ['予定', '進行中', '通過', '中断'];
 export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, { label: '大', px: 15.5 }];
@@ -307,12 +307,27 @@ export function autoGrow(el) {
 }
 function setVal(el, v) {
   if (el.dataset.type === 'tags') el.value = (v || []).join('、');
+  else if (el.tagName === 'SELECT') { ensureOption(el, v); el.value = v ?? ''; }
+  else if (el.dataset.type === 'date') {
+    // 日付の欄は「2011-06-20」の形しか表示できないので、「2011/6/20」などはそろえて表示する。
+    // それでも読めないものは、消えて見えないように文字の欄にして、そのまま見せる
+    const iso = normDate(v);
+    if (iso || v == null || v === '') { if (el.type !== 'date') el.type = 'date'; el.value = iso || ''; }
+    else { el.type = 'text'; el.value = String(v); }
+  }
   else el.value = v ?? '';
+}
+// 選択肢にない値が入っていても空欄に見えないよう、その値を選択肢に足す（空のときは「—」を足す）
+function ensureOption(sel, v) {
+  const val = v ?? '';
+  if ([...sel.options].some(o => o.value === val)) return;
+  const o = h('option', { value: val, class: 'extra-opt' }, val === '' ? '—' : String(val));
+  if (val === '') sel.prepend(o); else sel.append(o);
 }
 function readVal(el) {
   const t = el.dataset.type;
   if (t === 'tags') return splitTags(el.value);
-  if (t === 'date') return el.value || null;
+  if (t === 'date') return el.value ? (normDate(el.value) || el.value) : null;
   if (t === 'int') { const n = parseInt(el.value.replace(/[^\d-]/g, ''), 10); return Number.isFinite(n) ? n : null; }
   return el.value;
 }
@@ -640,6 +655,7 @@ export function syncDetail(table, ent) {
   for (const el of root.querySelectorAll('[data-field]')) {
     const path = el.dataset.field;
     if (p[path.split('.')[0]] !== undefined) continue;
+    if (!(path.split('.')[0] in ent)) continue;   // 届いたデータにその列がなければ、いまの表示のままにする
     if (el._sync) { el._sync(getPath(ent, path)); continue; }
     if (el === document.activeElement) continue;
     const before = el.value;

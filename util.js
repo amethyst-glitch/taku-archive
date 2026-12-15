@@ -33,9 +33,21 @@ export function splitTags(str) {
   return String(str || '').split(/[,、，\n]/).map(s => s.trim()).filter(Boolean);
 }
 
+// 「2011-06-20」「2011/6/20」「2011.6.20」を 2011-06-20 にそろえる（読めなければ null）
+export function normDate(d) {
+  const m = String(d ?? '').trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (!m) return null;
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, da));
+  if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== da) return null;
+  return `${m[1]}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+}
+
 export function fmtDate(d) {
   if (!d) return '';
-  const [y, m, day] = String(d).slice(0, 10).split('-');
+  const iso = normDate(d);
+  if (!iso) return String(d);   // 日付として読めないものは、書いてあるまま出す
+  const [y, m, day] = iso.split('-');
   return `${y}/${Number(m)}/${Number(day)}`;
 }
 

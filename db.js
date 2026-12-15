@@ -48,6 +48,7 @@ class SupaDB {
 
   // ---- シナリオ・キャラクター共通 ----
   async list(table) { return must(await this.sb.from(table).select('*')); }
+  async get(table, id) { return must(await this.sb.from(table).select('*').eq('id', id).maybeSingle()); }
   async create(table, init) { return must(await this.sb.from(table).insert(init).select().single()); }
   async update(table, id, patch) { must(await this.sb.from(table).update(patch).eq('id', id)); }
   async remove(table, id) { must(await this.sb.from(table).delete().eq('id', id)); }
@@ -280,6 +281,7 @@ class DemoDB {
     this.hist.push({ id: this.hist.length + 1, table_name: table, row_id: row.id, op, snapshot: clone(row), changed_by: this.me.name, started_at: now(), changed_at: now() });
   }
   async list(table) { return clone(this.d[table].filter(r => !('visibility' in r) || this._vis(r.visibility))); }
+  async get(table, id) { const r = this.d[table].find(x => x.id === id); return r && (!('visibility' in r) || this._vis(r.visibility)) ? clone(r) : null; }
   async create(table, init) {
     const r = { ...BLANK[table](), ...clone(init), id: uid(), created_at: now(), updated_at: now(), updated_by: this.me.name };
     this.d[table].push(r); this._log(table, r, 'INSERT'); return clone(r);
