@@ -434,16 +434,38 @@ function drawTimeline() {
     const right = inside ? x + w : x + (sp.kind === 'point' ? 6 : w) + textW;
     if (rowNo < 0 || x < rowEnd + 10) rowNo++;
     rowEnd = right;
-    return { it, sp, x, w, inside, lane: rowNo };
+    return { it, sp, x, w, right, inside, lane: rowNo };
   });
   const H = (rowNo + 1) * TL_ROW + 8;
-  // その年にかかる項目のうち、いちばん上の行（年へ移動したとき、縦もそこへ合わせる）
-  const rowOfYear = y => {
-    const a = Date.UTC(y, 0, 1) / DAY, b = Date.UTC(y, 11, 31) / DAY;
-    const hit = placed.find(p => p.sp.e >= a && p.sp.s <= b) || placed.find(p => p.sp.s > b);
-    return hit ? hit.lane : rowNo;
+  const goYear = y => { scroll.scrollLeft = xOf(Date.UTC(y, 0, 1) / DAY); follow(true); };
+
+  // 横に動かすと、縦も「いま画面に入っている項目のうち、いちばん上の行」へついていく（斜めに進む）。
+  // 項目のない空白の行に画面が止まらないように。画面に項目がない期間では、次に来る項目の行に合わせる
+  let lastLeft = null, target = null, raf = 0, setTop = null;
+  const rowTop = () => {
+    const L = scroll.scrollLeft, R = L + scroll.clientWidth;
+    const hit = placed.find(p => p.right >= L && p.x <= R) || placed.find(p => p.x > R) || placed[placed.length - 1];
+    return Math.min(Math.max(0, hit.lane * TL_ROW - 4), Math.max(0, scroll.scrollHeight - scroll.clientHeight));
   };
-  const goYear = y => { scroll.scrollLeft = xOf(Date.UTC(y, 0, 1) / DAY); scroll.scrollTop = Math.max(0, rowOfYear(y) * TL_ROW - 4); };
+  const step = () => {
+    raf = 0;
+    if (target == null) return;
+    const d = target - scroll.scrollTop;
+    if (Math.abs(d) < 1.5) { scroll.scrollTop = target; setTop = scroll.scrollTop; target = null; return; }
+    scroll.scrollTop += d * 0.3; setTop = scroll.scrollTop;   // なめらかに近づける
+    raf = requestAnimationFrame(step);
+  };
+  function follow(now) {
+    if (scroll.scrollLeft === lastLeft) {
+      // 横は動いていない＝自分で縦に動かした。ついていくのをやめる
+      if (setTop != null && Math.abs(scroll.scrollTop - setTop) > 1) target = null;
+      return;
+    }
+    lastLeft = scroll.scrollLeft;
+    target = rowTop();
+    if (now) { scroll.scrollTop = target; setTop = scroll.scrollTop; target = null; return; }
+    if (!raf) raf = requestAnimationFrame(step);
+  }
   const bars = placed.map(({ it, sp, x, w, inside, lane }) => {
     const label = h('span', { class: 'tl-label' + (inside ? ' in' : ''), style: inside && it.color && sp.kind === 'bar' ? { color: inkOn(it.color) } : null },
       it.type === 'birth' ? '🎂 ' : '', it.title);
@@ -464,7 +486,7 @@ function drawTimeline() {
   };
   const scroll = h('div', {
     class: 'tl-scroll',
-    onscroll: e => { tlScroll = [e.target.scrollLeft, e.target.scrollTop]; syncYear(); },
+    onscroll: e => { follow(false); tlScroll = [e.target.scrollLeft, e.target.scrollTop]; syncYear(); },
   },
     h('div', { class: 'tl-canvas', style: { width: `${W}px` } },
       h('div', { class: 'tl-head', style: { width: `${W}px`, height: `${TL_HEAD}px` } }, head),
@@ -483,12 +505,12 @@ function drawTimeline() {
   paintFree();
   box.replaceChildren(h('div', { class: 'tl-jump' }, freeBtn, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
   // 前に見ていた位置か、カレンダーで見ている年から始める
-  // 絞り込みなどで並ぶ項目が変わったときは、横の位置はそのままで、縦を今見ている年の行に合わせ直す
+  // 絞り込みなどで並ぶ項目が変わったときは、横の位置はそのままで、縦を今見えている項目の行に合わせ直す
   const sig = placed.map(p => `${p.it.type}:${p.it.ref?.id}:${p.lane}`).join('|');
   if (tlScroll) {
     scroll.scrollLeft = tlScroll[0];
-    if (sig === tlSig) scroll.scrollTop = tlScroll[1];
-    else { syncYear(); scroll.scrollTop = Math.max(0, rowOfYear(Number(jumpSel.value)) * TL_ROW - 4); }
+    if (sig === tlSig) { scroll.scrollTop = tlScroll[1]; lastLeft = scroll.scrollLeft; setTop = scroll.scrollTop; }
+    else follow(true);
   } else goYear(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1);
   tlSig = sig;
   syncYear();
