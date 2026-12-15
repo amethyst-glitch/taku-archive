@@ -2,7 +2,7 @@
 import { h, $, store, toast, fmtDateTime, richText } from './util.js';
 import {
   S, views, isEditor, find, memberColor, openDetail, openMenu, kebab, ask, queueSave, autoGrow,
-  updateFab, byPosition, moveInList, flushSaves, TAB_OF,
+  updateFab, byPosition, moveInList, flushSaves, TAB_OF, setTab,
 } from './core.js';
 import { CHANGELOG } from './changelog.js';
 import { renderSongs, drawSongs, editSong } from './songs.js';
@@ -11,6 +11,13 @@ const SEGS = [['update', 'Update'], ['message', 'Message'], ['memo', 'Memo'], ['
 const VIEWER_SEGS = ['update', 'songs'];   // 閲覧リンクの人に見せるもの
 const MEMO_COLORS = [['yellow', 'きいろ'], ['pink', 'ピンク'], ['blue', 'みずいろ'], ['green', 'みどり'], ['purple', 'むらさき']];
 const O = { seg: store.get('othersSeg', 'message'), showDone: false, editing: null };
+
+// ほかのタブから、Others の中の画面（Memo など）を指定して開く
+export function openOthers(seg) {
+  if (!SEGS.some(([id]) => id === seg)) return;
+  O.seg = seg; store.set('othersSeg', seg);
+  setTab('others');
+}
 
 /* ---------------- 未読バッジ ---------------- */
 export const unreadCount = () => isEditor()
@@ -82,7 +89,7 @@ function refresh() {
 /* ================= Update ================= */
 const TABLE_LABEL = {
   sessions: 'シナリオ', characters: 'キャラ', events: '出来事', house_rules: 'ルール', rule_cards: 'ルールの要点', skill_rows: '技能', quotes: '名台詞',
-  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ', links: 'リンク', songs: 'イメージソング',
+  session_files: 'ファイル', custom_fields: '追加項目', memos: 'メモ', links: 'リンク', songs: 'イメージソング', lines: 'セリフ',
 };
 const OP_LABEL = { INSERT: '追加', UPDATE: '編集', DELETE: '削除' };
 function nameOfSnap(t, s) {
@@ -92,6 +99,7 @@ function nameOfSnap(t, s) {
   if (t === 'session_files') return s.name || '';
   if (t === 'custom_fields') return s.label || '';
   if (t === 'memos') return (s.body || '').slice(0, 24);
+  if (t === 'lines') return `「${(s.body || '').slice(0, 24)}」`;
   if (t === 'skill_rows') return s.name || s.note || s.v6 || s.v7 || '（無題の技能）';
   return s.title || '（無題）';
 }

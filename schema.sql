@@ -991,3 +991,37 @@ do $$
 begin
   begin alter publication supabase_realtime add table public.skill_rows; exception when duplicate_object then null; end;
 end $$;
+
+-- ---------- 0.29：ランダムセリフ（Main のダッシュボード） ----------
+-- 見えるのは編集者（ふみ・さよ）だけ。閲覧リンクの人には見えません
+-- 話した人は character_id でキャラと紐づける。キャラにいない人のときは speaker に入れた文字をそのまま表示
+-- （キャラを選んだときは speaker を空にする。公開範囲が自分だけのキャラの名前が、もう1人に見えないように）
+-- 時間帯 slot：'all'（全日）/ 'morning'（朝 6〜10時）/ 'noon'（昼 11〜15時）/ 'evening'（夕方 16〜19時）/ 'night'（夜 20〜23時）/ 'late'（深夜 0〜5時）
+create table if not exists public.lines (
+  id            uuid primary key default gen_random_uuid(),
+  body          text not null default '',
+  character_id  uuid,                              -- 話した人（characters.id）。キャラを消してゴミ箱から戻しても紐づけが残るよう、外部キーにはしない
+  speaker       text not null default '',          -- 話した人の名前（キャラにいない人のとき／キャラが見つからないとき）
+  slot          text not null default 'all',
+  position      double precision,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  updated_by    text
+);
+
+drop trigger if exists trg_touch_line on public.lines;
+create trigger trg_touch_line before insert or update on public.lines
+for each row execute function public.touch_row();
+
+drop trigger if exists trg_hist_lines on public.lines;
+create trigger trg_hist_lines after insert or update or delete on public.lines
+for each row execute function public.log_history();
+
+alter table public.lines enable row level security;
+drop policy if exists lines_all on public.lines;
+create policy lines_all on public.lines for all using (public.is_member()) with check (public.is_member());
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.lines; exception when duplicate_object then null; end;
+end $$;

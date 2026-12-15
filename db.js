@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { defaultCards, defaultSkills } from './rules-data.js';
 
 const viewToken = new URLSearchParams(location.search).get('view') || '';
-const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links', 'songs'];
+const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links', 'songs', 'lines'];
 
 export async function createDB() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey) return new DemoDB();
@@ -163,6 +163,7 @@ const BLANK = {
   label_colors: () => ({ kind: 'tag', name: '', color: '' }),
   rule_cards: () => ({ system: 'emoklore', title: '', lead: '', items: {}, position: null }),
   skill_rows: () => ({ list: 'emoklore', grp: '', name: '', val: '', note: '', emo: '', v6: '', v7: '', position: null }),
+  lines: () => ({ body: '', character_id: null, speaker: '', slot: 'all', position: null }),
 };
 
 function seed() {
@@ -195,7 +196,8 @@ function seed() {
     pc_ids: [tooru.id], tags: ['短編'], memo: 'ココフォリア部屋は準備中',
   });
   const c = mk('sessions', {
-    title: '雨音の図書館', system: 'エモクロア', status: '予定', kp: 'さよ', play_dates: ['2027-01-11'], pc_ids: [akari.id],
+    title: '雨音の図書館', system: 'エモクロア', status: '進行中', kp: 'さよ', play_dates: ['2027-01-11'], pc_ids: [akari.id],
+    ccfolia_url: 'https://ccfolia.com/', memo: 'デモ用の進行中の卓です（Main のダッシュボードに出ます）。',
   });
   const d = mk('sessions', {
     title: '（KP下見中）ひみつの卓', system: 'エモクロア', status: '予定', kp: 'ふみ',
@@ -243,8 +245,18 @@ function seed() {
     { title: 'いあきゃら', url: 'https://iachara.com/', category: 'キャラシ', note: '' },
     { title: 'ログ置き場（例）', url: 'https://drive.google.com/', category: 'Googleドライブ', note: 'ココフォリアログ', visibility: 'members' },
   ].map(link);
+  const line = (o, i) => ({ ...BLANK.lines(), id: uid(), created_at: now(), updated_at: now(), updated_by: 'ふみ', position: (i + 1) * 10, ...o });
+  const lines = [
+    { body: 'おはよう。今日もちゃんと起きられた？', character_id: akari.id, speaker: '', slot: 'morning' },
+    { body: 'お昼、何食べた？ 私はまだ。', character_id: mio.id, speaker: '', slot: 'noon' },
+    { body: '夕焼け、灯台から見ると綺麗なんだ。', character_id: mio.id, speaker: '', slot: 'evening' },
+    { body: '夜は長いからね。ゆっくりでいいよ。', character_id: akari.id, speaker: '', slot: 'night' },
+    { body: 'まだ起きてるのか。……灯りは消すなよ。', character_id: keeper.id, speaker: '', slot: 'late' },
+    { body: '大丈夫、ちゃんと覚えてるから。', character_id: akari.id, speaker: '', slot: 'all' },
+    { body: '次の卓、楽しみにしてるね。', character_id: null, speaker: '名もなき探索者', slot: 'all' },
+  ].map(line);
   return {
-    messages, memos, links,
+    messages, memos, links, lines,
     songs: [{ ...BLANK.songs(), id: uid(), created_at: now(), updated_at: now(), title: '夜明けの歌', artist: 'サンプル', character_ids: [akari.id, mio.id], genres: ['探偵と刑事'], note: '白い灯台の夜のエンディングに', position: 10 }],
     label_colors: [{ ...BLANK.label_colors(), id: uid(), kind: 'genre', name: '遺書屋', color: '#e68aa6', created_at: now() }],
     house_rules,
