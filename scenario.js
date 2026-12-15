@@ -1,9 +1,10 @@
 // Scenario タブ：卓組みボード
 import { h, $, fmtDate, fmtDateTime, fmtSize, store, toast } from './util.js';
+import { CONFIG } from './config.js';
 import {
   S, views, STATUSES, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, datesField,
   pickerField, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, ask, autoGrow, setSaveStatus,
-  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, setTab,
+  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, setTab, pickColor, openColorSettings, closeDrawer,
 } from './core.js';
 
 export const SYSTEMS = ['エモクロア', 'CoC6版', 'CoC7版', 'その他'];
@@ -14,10 +15,10 @@ const LABELS = {
   source_url: 'シナリオ元URL', author: '作者', duration: '所要時間', play_dates: '通過日',
   story_start: '物語上の日付（開始）', story_end: '物語上の日付（終了）', story_note: '日付メモ',
   pc_ids: 'PC', npc_ids: 'NPC', handouts: 'HO', entities: '怪異・神話生物', ending: 'エンド・真相',
-  outcome: '結果', growth: '成長・獲得', tags: 'タグ', memo: 'メモ', visibility: '公開範囲',
+  outcome: '結果', growth: '成長・獲得', tags: 'タグ', memo: 'メモ', visibility: '公開範囲', color: '色',
 };
 const T = 'sessions';
-const F = { q: '', status: '', kp: '', system: '', sort: store.get('sort', 'updated') };
+const F = { q: '', status: '', kp: '', system: '', genre: '', sort: store.get('sort', 'updated') };
 const openId = () => (S.open?.table === T ? S.open.id : null);
 export const titleOf = s => s.title || '（無題）';
 
@@ -33,6 +34,14 @@ function storyText(s) {
   return [a && b ? `${a}〜${b}` : a, s.story_note].filter(Boolean).join(' ');
 }
 const names = ids => (ids || []).map(id => find('characters', id)?.name).filter(Boolean);
+// ジャンル：Events と同じく、登場PC/NPCのジャンルか、ジャンル名と同じタグで判定する
+const genresOf = s => [...new Set([...(s.pc_ids || []), ...(s.npc_ids || [])].flatMap(id => find('characters', id)?.genres || []))];
+// このシナリオの色（シナリオの色 → タグの色 → 登場キャラのジャンルの色）
+export const sessionColor = s => pickColor(s.color, s.tags || [], genresOf(s));
+function hasGenre(s, g) {
+  if ((s.tags || []).includes(g)) return true;
+  return [...(s.pc_ids || []), ...(s.npc_ids || [])].some(id => (find('characters', id)?.genres || []).includes(g));
+}
 
 /* ---------------- 一覧 ---------------- */
 const SORTS = [
@@ -49,9 +58,9 @@ function render(main) {
   refresh();
 }
 
-function clearFilters() { F.status = F.kp = F.system = ''; refresh(); }
+function clearFilters() { F.status = F.kp = F.system = F.genre = ''; refresh(); }
 function activeFilters() {
-  return [F.status && F.status, F.kp && `KP ${F.kp}`, F.system && F.system].filter(Boolean);
+  return [F.status && F.status, F.kp && `KP ${F.kp}`, F.system && F.system, F.genre && F.genre].filter(Boolean);
 }
 
 function openFilters() {
@@ -65,16 +74,17 @@ function openFilters() {
     SORTS.map(([v, l]) => h('option', { value: v }, l)));
   sortSel.value = F.sort;
   openDrawer('Scenario の絞り込み',
-    h('div', { class: 'drawer-sec' }, sel('状態', STATUSES, 'status'), sel('KP', S.members, 'kp'), sel('システム', SYSTEMS, 'system')),
+    h('div', { class: 'drawer-sec' }, sel('状態', STATUSES, 'status'), sel('KP', S.members, 'kp'), sel('システム', SYSTEMS, 'system'), sel('ジャンル', CONFIG.genres || [], 'genre')),
     h('div', { class: 'drawer-sec' }, h('label', { class: 'field' }, h('span', { class: 'label' }, '並び順'), sortSel)),
     isEditor() && h('div', { class: 'drawer-sec drawer-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { closeDrawer(); openColorSettings(); } }, '色の設定'),
       h('button', { class: 'btn small', type: 'button', onclick: () => openTrash(T, titleOf) }, 'ゴミ箱')));
 }
 
 function filteredSessions() {
   const q = F.q.trim().toLowerCase();
   const list = S.sessions.filter(s =>
-    (!F.status || s.status === F.status) && (!F.kp || s.kp === F.kp) && (!F.system || s.system === F.system) &&
+    (!F.status || s.status === F.status) && (!F.kp || s.kp === F.kp) && (!F.system || s.system === F.system) && (!F.genre || hasGenre(s, F.genre)) &&
     (!q || [s.title, s.author, s.memo, s.story_note, ...names(s.pc_ids), ...names(s.npc_ids), ...(s.tags || [])].join(' ').toLowerCase().includes(q)));
   const lastPlay = s => [...(s.play_dates || [])].sort().at(-1) || '';
   if (F.sort === 'played') list.sort((a, b) => lastPlay(b).localeCompare(lastPlay(a)));
@@ -137,8 +147,9 @@ function newSession() {
 function card(s) {
   const pt = playText(s.play_dates), st = storyText(s);
   const pcs = (s.pc_ids || []).map(id => find('characters', id)).filter(Boolean);
+  const col = sessionColor(s);
   return h('article', {
-    class: 'card', tabindex: '0', role: 'button', dataset: { key: `${T}:${s.id}` },
+    class: 'card' + (col ? ' colored' : ''), tabindex: '0', role: 'button', dataset: { key: `${T}:${s.id}` }, style: col ? { '--c': col } : null,
     onclick: () => openDetail(T, s.id), onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) openDetail(T, s.id); },
   },
   kebab(() => menu(s)),
@@ -164,7 +175,8 @@ function detail(s) {
       f('title', 'タイトル', 'text', { ph: 'シナリオタイトル', onInput: v => { $('#detail-title').textContent = v || '（無題）'; } }),
       h('div', { class: 'two' }, f('system', 'システム', 'select', { options: SYSTEMS }), f('status', '状態', 'select', { options: STATUSES })),
       h('div', { class: 'two' }, f('kp', 'KP', 'select', { options: memberOptions() }), visibilityField(T, s)),
-      h('div', { class: 'two' }, f('author', '作者', 'text'), f('duration', '所要時間', 'text', { ph: '例：約6時間' }))),
+      h('div', { class: 'two' }, f('author', '作者', 'text'), f('duration', '所要時間', 'text', { ph: '例：約6時間' })),
+      h('div', { class: 'two' }, f('color', '色（年表・カレンダー・カード）', 'color'))),
     h('section', { class: 'section' }, h('h2', {}, '登場人物'),
       pickerField(T, s, 'pc_ids', 'PC', 'PC'),
       pickerField(T, s, 'npc_ids', 'NPC', 'NPC'),

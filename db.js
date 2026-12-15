@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 
 const viewToken = new URLSearchParams(location.search).get('view') || '';
-const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links'];
+const MAIN_TABLES = ['sessions', 'characters', 'events', 'house_rules', 'links', 'songs'];
 
 export async function createDB() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey) return new DemoDB();
@@ -48,6 +48,7 @@ class SupaDB {
 
   // ---- シナリオ・キャラクター共通 ----
   async list(table) { return must(await this.sb.from(table).select('*')); }
+  async get(table, id) { return must(await this.sb.from(table).select('*').eq('id', id).maybeSingle()); }
   async create(table, init) { return must(await this.sb.from(table).insert(init).select().single()); }
   async update(table, id, patch) { must(await this.sb.from(table).update(patch).eq('id', id)); }
   async remove(table, id) { must(await this.sb.from(table).delete().eq('id', id)); }
@@ -140,29 +141,31 @@ const BLANK = {
   sessions: () => ({
     title: '', system: 'エモクロア', status: '予定', kp: '', ccfolia_url: '', source_url: '', author: '',
     duration: '', play_dates: [], story_start: null, story_end: null, story_note: '', pc_ids: [], npc_ids: [],
-    handouts: '', entities: '', ending: '', outcome: '', growth: '', tags: [], memo: '', visibility: 'all',
+    handouts: '', entities: '', ending: '', outcome: '', growth: '', tags: [], memo: '', visibility: 'all', color: '',
   }),
   characters: () => ({
     kind: 'PC', genres: [], name: '', kana: '', owner: '', status: '存命', color: '', avatar: '', age: '',
     birth_year: null, birth_month: null, birth_day: null, gender: '', height: '', job: '', first_person: '',
     avatar_full: '', nickname: '', appearance: '', personality: '', background: '', likes: '', dislikes: '', relations: '',
-    catchphrase: '', charash_url: '', other_url: '', tags: [], memo: '', coc: {}, emo: {}, extra: {}, visibility: 'all',
+    catchphrase: '', charash_url: '', cs6_url: '', cs_diff_url: '', cs7_url: '', other_url: '', base_date: null, tags: [], memo: '', coc: {}, emo: {}, extra: {}, visibility: 'all',
   }),
   events: () => ({
     title: '', category: '出来事', year: null, month: null, day: null, end_year: null, end_month: null, end_day: null,
-    date_note: '', character_ids: [], session_id: null, description: '', tags: [], visibility: 'all',
+    date_note: '', character_ids: [], session_id: null, description: '', tags: [], visibility: 'all', color: '',
   }),
   messages: () => ({ body: '', author: '', read_by: [], likes: [], pinned: false }),
   memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, author: '', position: null }),
   house_rules: () => ({ title: '', system: '共通', category: '進行・その他', body: '', tags: [], visibility: 'all', position: null }),
   custom_fields: () => ({ kind: 'PC', label: '', type: 'text', options: [], secret: false, sort: 0 }),
-  links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null }),
+  links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null, icon: '' }),
+  songs: () => ({ title: '', artist: '', url: '', character_ids: [], genres: [], note: '', visibility: 'all', position: null }),
+  label_colors: () => ({ kind: 'tag', name: '', color: '' }),
 };
 
 function seed() {
   const mk = (table, o) => ({ ...BLANK[table](), id: uid(), created_at: now(), updated_at: now(), updated_by: 'ふみ', ...o });
   const akari = mk('characters', {
-    kind: 'PC', genres: ['探偵と刑事'], name: '朝霧 灯', kana: 'あさぎり あかり', owner: 'ふみ', color: '#e58fa8', age: '24', birth_year: 1995, birth_month: 12, birth_day: 16,
+    kind: 'PC', genres: ['探偵と刑事'], name: '朝霧 灯', kana: 'あさぎり あかり', owner: 'ふみ', color: '#e58fa8', age: '24', birth_year: 1995, birth_month: 12, birth_day: 16, base_date: '2019-08-12',
     gender: '女性', height: '158cm', job: '古書店員', first_person: 'わたし', personality: '穏やかだけど頑固。困っている人を放っておけない。',
     likes: '古い地図、ミルクティー', dislikes: '雷', catchphrase: '大丈夫、ちゃんと覚えてるから。', tags: ['続投'],
     emo: { body: '2', dex: '3', spirit: '4', senses: '3', intellect: '3', charm: '2', social: '1', luck: '2', hp: '12', hp_max: '12', mp: '8', mp_max: '8', reso: '3',
@@ -200,7 +203,7 @@ function seed() {
   const f2 = cf({ kind: 'both', label: 'テーマ曲', type: 'text', sort: 20 });
   const f3 = cf({ kind: 'NPC', label: '正体', type: 'textarea', secret: true, sort: 30 });
   const f4 = cf({ kind: 'NPC', label: '立場', type: 'select', options: ['味方', '中立', '敵対', '不明'], sort: 40 });
-  akari.extra = { [f1.id]: '白い灯台の夜のあと、海が少し苦手になった。', [f2.id]: '夜明けの歌' };
+  akari.extra = { [f1.id]: '白い灯台の夜のあと、海が少し苦手になった。', [f2.id]: '' };
   keeper.extra = { [f3.id]: '実は100年前から灯台を守っている存在。', [f4.id]: '中立' };
   const ev = o => mk('events', o);
   const events = [
@@ -239,6 +242,8 @@ function seed() {
   ].map(link);
   return {
     messages, memos, links,
+    songs: [{ ...BLANK.songs(), id: uid(), created_at: now(), updated_at: now(), title: '夜明けの歌', artist: 'サンプル', character_ids: [akari.id, mio.id], genres: ['探偵と刑事'], note: '白い灯台の夜のエンディングに', position: 10 }],
+    label_colors: [{ ...BLANK.label_colors(), id: uid(), kind: 'genre', name: '遺書屋', color: '#e68aa6', created_at: now() }],
     house_rules,
     events,
     custom_fields: [f1, f2, f3, f4],
@@ -276,6 +281,7 @@ class DemoDB {
     this.hist.push({ id: this.hist.length + 1, table_name: table, row_id: row.id, op, snapshot: clone(row), changed_by: this.me.name, started_at: now(), changed_at: now() });
   }
   async list(table) { return clone(this.d[table].filter(r => !('visibility' in r) || this._vis(r.visibility))); }
+  async get(table, id) { const r = this.d[table].find(x => x.id === id); return r && (!('visibility' in r) || this._vis(r.visibility)) ? clone(r) : null; }
   async create(table, init) {
     const r = { ...BLANK[table](), ...clone(init), id: uid(), created_at: now(), updated_at: now(), updated_by: this.me.name };
     this.d[table].push(r); this._log(table, r, 'INSERT'); return clone(r);

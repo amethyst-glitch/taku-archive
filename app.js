@@ -13,6 +13,7 @@ import './character.js';
 import './events.js';
 import './rules.js';
 import { paintUnread } from './others.js';
+import { refreshSongViews } from './songs.js';
 
 const TABS = [
   { id: 'main', label: 'Main', icon: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>' },
@@ -36,7 +37,7 @@ async function main() {
   if (S.me.role === 'none') return renderLogin();
   if (S.me.role === 'nomember') return renderNoMember();
   S.members = await S.db.members();
-  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]);
+  await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), loadQuotes()]);
   const saved = store.get('tab', 'main');
   S.tab = TABS.some(t => t.id === saved) ? saved : 'main';
   renderApp();
@@ -150,7 +151,7 @@ function renderHeader() {
       class: 'user-switch', 'aria-label': 'デモ用：ログイン中の人を切り替え',
       onchange: async () => {
         await flushSaves(); S.db.setUser(sel.value); S.me.name = sel.value;
-        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]);
+        await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), loadQuotes()]);
         renderTab(); route(); toast(`${sel.value} として表示中`);
       },
     }, S.members.map(m => h('option', { value: m }, m)));
@@ -180,16 +181,32 @@ function renderTabbar() {
 }
 
 /* ---------------- リアルタイム ---------------- */
+function applyRow(table, nw) {
+  const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
+  const i = S[table].findIndex(x => x.id === nw.id);
+  if (i >= 0) S[table][i] = merged; else S[table].push(merged);
+  syncDetail(table, merged);
+}
+const refetchSeq = {};
+async function refetchRow(table, id) {
+  if (!S.db.get) return;
+  const k = `${table}:${id}`;
+  const n = refetchSeq[k] = (refetchSeq[k] || 0) + 1;
+  try {
+    const row = await S.db.get(table, id);
+    if (row && refetchSeq[k] === n) applyRow(table, row);   // 後から来た読み直しがあれば、そちらに任せる
+  } catch (e) { console.warn(e); }
+}
 function onRemote(table, ev, nw, old) {
   if (['sessions', 'characters', 'events', 'house_rules'].includes(table)) {
     if (ev === 'DELETE') {
       S[table] = S[table].filter(x => x.id !== old.id);
       if (S.open?.table === table && S.open.id === old.id) { closeDetail(); toast('削除されました（ゴミ箱から戻せます）'); }
     } else {
-      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
-      const i = S[table].findIndex(x => x.id === nw.id);
-      if (i >= 0) S[table][i] = merged; else S[table].push(merged);
-      syncDetail(table, merged);
+      applyRow(table, nw);
+      // 開いている画面のデータは、届いた内容を信用しきらず、DB から行ごと読み直して確かめる
+      // （長い文章の欄は、更新の通知に含まれないことがあるため）
+      if (ev === 'UPDATE' && S.open?.table === table && S.open.id === nw.id) refetchRow(table, nw.id);
     }
     refreshList();
     document.querySelectorAll('#detail [data-picker]').forEach(el => el._redraw?.());
@@ -198,7 +215,7 @@ function onRemote(table, ev, nw, old) {
   } else if (table === 'messages' || table === 'memos') {
     if (ev === 'DELETE') S[table] = S[table].filter(x => x.id !== old.id);
     else {
-      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
       const i = S[table].findIndex(x => x.id === nw.id);
       if (i >= 0) S[table][i] = merged; else S[table].push(merged);
     }
@@ -209,15 +226,31 @@ function onRemote(table, ev, nw, old) {
   } else if (table === 'links') {
     if (ev === 'DELETE') S.links = S.links.filter(x => x.id !== old.id);
     else {
-      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
       const i = S.links.findIndex(x => x.id === nw.id);
       if (i >= 0) S.links[i] = merged; else S.links.push(merged);
     }
     if (S.tab === 'main') refreshList();
+  } else if (table === 'songs') {
+    if (ev === 'DELETE') S.songs = S.songs.filter(x => x.id !== old.id);
+    else {
+      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S.songs.findIndex(x => x.id === nw.id);
+      if (i >= 0) S.songs[i] = merged; else S.songs.push(merged);
+    }
+    refreshSongViews();
+  } else if (table === 'label_colors') {
+    if (ev === 'DELETE') S.label_colors = S.label_colors.filter(x => x.id !== old.id);
+    else {
+      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const i = S.label_colors.findIndex(x => x.id === nw.id);
+      if (i >= 0) S.label_colors[i] = merged; else S.label_colors.push(merged);
+    }
+    refreshList();
   } else if (table === 'custom_fields') {
     if (ev === 'DELETE') S.custom_fields = S.custom_fields.filter(x => x.id !== old.id);
     else {
-      const merged = { ...nw, ...(pendingFor(table, nw.id) || {}) };
+      const merged = { ...(S[table].find(x => x.id === nw.id) || {}), ...nw, ...(pendingFor(table, nw.id) || {}) };
       const i = S.custom_fields.findIndex(x => x.id === nw.id);
       if (i >= 0) S.custom_fields[i] = merged; else S.custom_fields.push(merged);
     }
@@ -230,7 +263,7 @@ function onRemote(table, ev, nw, old) {
 }
 
 async function reloadAll() {
-  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), loadQuotes()]); }
+  try { await Promise.all([reloadTable('sessions'), reloadTable('characters'), reloadTable('events'), reloadTable('house_rules'), reloadTable('custom_fields'), reloadTable('messages'), reloadTable('memos'), reloadTable('links'), reloadTable('label_colors').catch(() => { S.label_colors = []; }), reloadTable('songs').catch(() => { S.songs = []; }), loadQuotes()]); }
   catch (e) { console.error(e); return; }
   refreshList();
   paintUnread();

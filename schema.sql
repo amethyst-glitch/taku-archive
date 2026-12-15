@@ -545,3 +545,164 @@ do $$
 begin
   begin alter publication supabase_realtime add table public.links; exception when duplicate_object then null; end;
 end $$;
+
+-- ---------- 0.15：基準日・キャラシURL（6版／差分／7版） ----------
+alter table public.characters add column if not exists base_date    date;                      -- 基準日（この日の年齢を表示）
+alter table public.characters add column if not exists cs6_url      text not null default '';  -- キャラシ 6版
+alter table public.characters add column if not exists cs_diff_url  text not null default '';  -- キャラシ 差分
+alter table public.characters add column if not exists cs7_url      text not null default '';  -- キャラシ 7版
+
+-- 追加項目「基準日」「CS差分」「CS7版」に入っていた値を、上の専用の欄へ移して、その追加項目を削除する。
+-- 1回だけ動く（app_settings に印を残す）。削除した追加項目は「削除した項目を戻す」から戻せ、入力済みの値も extra に残ります。
+do $$
+declare
+  f record;
+  r record;
+begin
+  if exists (select 1 from public.app_settings where key = 'migration_0_15') then return; end if;
+
+  for f in select id, label from public.custom_fields where label in ('基準日', 'CS差分', 'CS7版') order by sort, created_at loop
+    if f.label = '基準日' then
+      for r in select id, trim(extra ->> f.id::text) as v from public.characters
+                where base_date is null and coalesce(extra ->> f.id::text, '') ~ '^\s*\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\s*$' loop
+        begin
+          update public.characters set base_date = make_date(
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 1)::int,
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 2)::int,
+            split_part(regexp_replace(r.v, '[/.]', '-', 'g'), '-', 3)::int)
+           where id = r.id;
+        exception when others then null;  -- 2/30 のような日付は移さずにそのまま残す
+        end;
+      end loop;
+    elsif f.label = 'CS差分' then
+      update public.characters c set cs_diff_url = trim(c.extra ->> f.id::text)
+       where c.cs_diff_url = '' and coalesce(trim(c.extra ->> f.id::text), '') <> '';
+    else
+      update public.characters c set cs7_url = trim(c.extra ->> f.id::text)
+       where c.cs7_url = '' and coalesce(trim(c.extra ->> f.id::text), '') <> '';
+    end if;
+  end loop;
+
+  -- 形式が読めず移せなかった「基準日」が残っていれば、項目は消さずに残す（画面で確認できるように）
+  delete from public.custom_fields x
+   where x.label in ('CS差分', 'CS7版')
+      or (x.label = '基準日' and not exists (
+            select 1 from public.characters ch
+             where coalesce(ch.extra ->> x.id::text, '') <> ''
+               and ch.base_date is null));
+
+  insert into public.app_settings (key, value) values ('migration_0_15', now()::text);
+end $$;
+
+-- ---------- 0.16：色（シナリオ・出来事ごと／タグ・ジャンルごと） ----------
+-- 年表・カレンダー・タイムラインの色は「シナリオや出来事ごとの色 → タグの色 → ジャンルの色」の順に決まる
+alter table public.sessions add column if not exists color text not null default '';
+alter table public.events   add column if not exists color text not null default '';
+
+create table if not exists public.label_colors (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null,                 -- 'genre'（ジャンル） / 'tag'（タグ）
+  name        text not null,
+  color       text not null default '',      -- '#e68aa6' など。空なら色なし
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  updated_by  text,
+  unique (kind, name)
+);
+
+drop trigger if exists trg_touch_label_color on public.label_colors;
+create trigger trg_touch_label_color before insert or update on public.label_colors
+for each row execute function public.touch_row();
+
+alter table public.label_colors enable row level security;
+drop policy if exists label_colors_read  on public.label_colors;
+drop policy if exists label_colors_write on public.label_colors;
+create policy label_colors_read  on public.label_colors for select using (public.is_member() or public.has_view_token());
+create policy label_colors_write on public.label_colors for all using (public.is_member()) with check (public.is_member());
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.label_colors; exception when duplicate_object then null; end;
+end $$;
+
+-- ---------- 0.17：イメージソング（Others の Songs） ----------
+create table if not exists public.songs (
+  id             uuid primary key default gen_random_uuid(),
+  title          text not null default '',
+  artist         text not null default '',
+  url            text not null default '',
+  character_ids  uuid[] not null default '{}',   -- 紐づくPC/NPC
+  genres         text[] not null default '{}',   -- 紐づくジャンル
+  note           text not null default '',
+  visibility     text not null default 'all',
+  position       double precision,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  updated_by     text
+);
+
+drop trigger if exists trg_touch_song on public.songs;
+create trigger trg_touch_song before insert or update on public.songs
+for each row execute function public.touch_row();
+
+drop trigger if exists trg_hist_songs on public.songs;
+create trigger trg_hist_songs after insert or update or delete on public.songs
+for each row execute function public.log_history();
+
+alter table public.songs enable row level security;
+drop policy if exists songs_read   on public.songs;
+drop policy if exists songs_insert on public.songs;
+drop policy if exists songs_update on public.songs;
+drop policy if exists songs_delete on public.songs;
+create policy songs_read   on public.songs for select using (public.can_see(visibility));
+create policy songs_insert on public.songs for insert with check (public.is_member());
+create policy songs_update on public.songs for update
+  using (public.is_member() and public.can_see(visibility)) with check (public.is_member());
+create policy songs_delete on public.songs for delete
+  using (public.is_member() and public.can_see(visibility));
+
+drop policy if exists history_read on public.history;
+create policy history_read on public.history for select
+  using (public.is_member()
+         and (table_name not in ('sessions', 'characters', 'events', 'house_rules', 'links', 'songs') or public.can_see(snapshot ->> 'visibility')));
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.songs; exception when duplicate_object then null; end;
+end $$;
+
+-- 追加項目「テーマ曲」に入っていた内容を、イメージソングに移す（1回だけ）。
+-- 「テーマ曲」の項目は残し、入っていた内容は空にします。同じ曲名のものは1曲にまとめ、キャラを並べます。
+-- 曲のジャンルと公開範囲は、そのキャラのものを引き継ぎます。文章の中にURLがあれば、URLの欄に分けます。
+do $$
+declare
+  f record;
+  r record;
+  t text;
+  u text;
+  sid uuid;
+begin
+  if exists (select 1 from public.app_settings where key = 'migration_0_17') then return; end if;
+  for f in select id from public.custom_fields where label = 'テーマ曲' order by sort, created_at loop
+    for r in select id, genres, visibility, trim(extra ->> f.id::text) as v from public.characters
+              where coalesce(trim(extra ->> f.id::text), '') <> '' order by created_at loop
+      u := coalesce(substring(r.v from 'https?://[A-Za-z0-9._~:/?#@!$&''()*+,;=%-]+'), '');
+      t := trim(regexp_replace(replace(r.v, u, ''), '\s+', ' ', 'g'));
+      if u <> '' and t = '' then t := u; end if;
+      select id into sid from public.songs s where s.title = t and s.url = u and s.visibility = r.visibility limit 1;
+      if sid is null then
+        insert into public.songs (title, url, character_ids, genres, visibility)
+        values (t, u, array[r.id], r.genres, r.visibility);
+      else
+        update public.songs set character_ids = array(select distinct unnest(character_ids || r.id)),
+                                genres = array(select distinct unnest(genres || r.genres))
+         where id = sid;
+      end if;
+      update public.characters set extra = jsonb_set(extra, array[f.id::text], '""'::jsonb) where id = r.id;
+    end loop;
+  end loop;
+  insert into public.app_settings (key, value) values ('migration_0_17', now()::text);
+end $$;
+
+-- ---------- 0.17：リンクのアイコン画像 ----------
+alter table public.links add column if not exists icon text not null default '';   -- アイコン画像のURL（空なら頭文字の丸）

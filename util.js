@@ -33,9 +33,21 @@ export function splitTags(str) {
   return String(str || '').split(/[,、，\n]/).map(s => s.trim()).filter(Boolean);
 }
 
+// 「2011-06-20」「2011/6/20」「2011.6.20」を 2011-06-20 にそろえる（読めなければ null）
+export function normDate(d) {
+  const m = String(d ?? '').trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (!m) return null;
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, da));
+  if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== da) return null;
+  return `${m[1]}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+}
+
 export function fmtDate(d) {
   if (!d) return '';
-  const [y, m, day] = String(d).slice(0, 10).split('-');
+  const iso = normDate(d);
+  if (!iso) return String(d);   // 日付として読めないものは、書いてあるまま出す
+  const [y, m, day] = iso.split('-');
   return `${y}/${Number(m)}/${Number(day)}`;
 }
 
@@ -65,4 +77,32 @@ export function toast(msg, ms = 2600) {
   box.classList.add('show');
   clearTimeout(box._t);
   box._t = setTimeout(() => box.classList.remove('show'), ms);
+}
+
+// 文章の中のURLをリンクに、**太字** *斜体* __下線__ を装飾にする（format=false ならURLだけ）
+// HTMLとして解釈せず、文字のまま組み立てるので安全です
+const URL_RE = String.raw`(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)`;
+export function richText(text, { format = true } = {}) {
+  const s = String(text ?? '');
+  const re = new RegExp(format ? `${URL_RE}|\\*\\*([\\s\\S]+?)\\*\\*|__([\\s\\S]+?)__|\\*([^*\\n]+?)\\*` : URL_RE, 'g');
+  const out = [];
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    if (m[1]) {
+      let url = m[1], tail = '';
+      for (;;) {
+        const ch = url.at(-1);
+        if (/[.,!?;:'*\]]/.test(ch) || (ch === ')' && url.split('(').length < url.split(')').length)) { tail = ch + tail; url = url.slice(0, -1); }
+        else break;
+      }
+      out.push(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'vlink', onclick: e => e.stopPropagation(), ondblclick: e => e.stopPropagation() }, url));
+      if (tail) out.push(tail);
+    } else if (m[2] != null) out.push(h('b', {}, richText(m[2], { format })));
+    else if (m[3] != null) out.push(h('u', {}, richText(m[3], { format })));
+    else if (m[4] != null) out.push(h('i', {}, richText(m[4], { format })));
+    last = re.lastIndex;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
 }

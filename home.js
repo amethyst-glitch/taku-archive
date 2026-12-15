@@ -1,6 +1,7 @@
 // Main タブ：ツールやドライブへのリンク集（タップでそのまま開く）
 import { h, toast } from './util.js';
 import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions } from './core.js';
+import { resizeImage } from './character.js';
 
 const T = 'links';
 const PRESET = ['ツール', 'Googleドライブ', 'セッション', 'キャラシ', '資料', 'その他'];
@@ -13,8 +14,16 @@ const inCat = c => S.links.filter(l => (l.category || 'その他') === c).sort(b
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const normUrl = u => { u = u.trim(); return !u || /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u; };
 
-// ドメインごとに色が決まる丸いアイコン（外部サービスに問い合わせない）
+// アイコン：自分たちで設定した画像があればそれを、なければドメインごとに色が決まる丸（外部サービスには問い合わせない）
 function badge(l) {
+  if (l.icon) {
+    const img = h('img', { class: 'link-ico img', src: l.icon, alt: '', loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => img.replaceWith(letterBadge(l)), { once: true });
+    return img;
+  }
+  return letterBadge(l);
+}
+function letterBadge(l) {
   const d = host(l.url);
   let n = 0; for (const ch of d) n = (n * 31 + ch.charCodeAt(0)) % 360;
   const label = d.includes('drive.google') ? '▲' : (l.title || d || '?').trim().charAt(0).toUpperCase();
@@ -60,7 +69,7 @@ function board() {
 /* ---------- 追加・編集 ---------- */
 function editLink(l, cat) {
   const isNew = !l;
-  const cur = l || { title: '', url: '', category: cat || categories()[0] || 'ツール', note: '', visibility: 'all' };
+  const cur = l || { title: '', url: '', category: cat || categories()[0] || 'ツール', note: '', visibility: 'all', icon: '' };
   const inp = (label, key, attrs = {}) => {
     const el = h('input', { ...attrs, value: cur[key] || '', id: `lk-${key}` });
     return [h('label', { class: 'lk-field' }, h('span', {}, label), el), el];
@@ -71,11 +80,41 @@ function editLink(l, cat) {
   const [fNote, note] = inp('ひとこと（任意）', 'note', { placeholder: '例：未編集データ' });
   const vis = h('select', { id: 'lk-vis' }, visOptions().map(o => h('option', { value: o.value, selected: (cur.visibility || 'all') === o.value }, o.label)));
   const cats = h('datalist', { id: 'lk-cats' }, [...new Set([...PRESET, ...categories()])].map(c => h('option', { value: c })));
+  // アイコン画像：画像を選ぶ（小さく圧縮して保存）か、画像のURLを入れる
+  let icon = cur.icon || '';
+  let busy = false;
+  const iconUrl = h('input', { id: 'lk-icon', type: 'url', inputmode: 'url', placeholder: '画像のURL（任意）', autocapitalize: 'off', value: icon,
+    oninput: e => { icon = e.target.value.trim(); drawIcon(); } });
+  const preview = h('span', { class: 'lk-icon-preview' });
+  const file = h('input', {
+    type: 'file', accept: 'image/*', hidden: true,
+    onchange: async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f || busy) return;
+      busy = true; pickBtn.textContent = '処理中…'; pickBtn.disabled = true;
+      try {
+        icon = await S.db.uploadImage(await resizeImage(f, 128, true));
+        iconUrl.value = icon; drawIcon();
+      } catch (e) { toast('画像を設定できませんでした：' + (e.message || '読み込みエラー')); }
+      finally { busy = false; pickBtn.textContent = '画像を選ぶ'; pickBtn.disabled = false; }
+    },
+  });
+  const pickBtn = h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, '画像を選ぶ');
+  const clearBtn = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { icon = ''; iconUrl.value = ''; drawIcon(); } }, '外す');
+  const drawIcon = () => {
+    preview.replaceChildren(badge({ ...cur, title: title.value, url: url.value, icon }));
+    clearBtn.hidden = !icon;
+  };
+  title.addEventListener('input', drawIcon); url.addEventListener('input', drawIcon);
+  drawIcon();
+  const fIcon = h('div', { class: 'lk-field' }, h('span', {}, 'アイコン'),
+    h('div', { class: 'lk-icon-row' }, preview, pickBtn, clearBtn, file), iconUrl);
   const save = async () => {
     const v = {
       title: title.value.trim(), url: normUrl(url.value), category: category.value.trim() || 'その他',
-      note: note.value.trim(), visibility: vis.value,
+      note: note.value.trim(), visibility: vis.value, icon,
     };
+    if (busy) { toast('画像を処理中です。少し待ってから保存してください'); return; }
     if (!v.url) { toast('URL を入れてください'); url.focus(); return; }
     try {
       if (isNew) {
@@ -91,7 +130,7 @@ function editLink(l, cat) {
   };
   const close = openModal(isNew ? 'リンクを追加' : 'リンクを編集',
     h('form', { class: 'lk-form', novalidate: true, onsubmit: e => { e.preventDefault(); save(); } },
-      fTitle, fUrl, fCat, cats, fNote,
+      fTitle, fUrl, fCat, cats, fNote, fIcon,
       h('label', { class: 'lk-field' }, h('span', {}, '見える人'), vis),
       h('div', { class: 'row-actions end' },
         !isNew && h('button', { class: 'btn ghost danger', type: 'button', onclick: () => { close(); removeLink(l); } }, 'ゴミ箱へ'),
