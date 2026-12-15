@@ -1,7 +1,10 @@
-// Main タブ：ツールやドライブへのリンク集（タップでそのまま開く）
-import { h, toast } from './util.js';
-import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions } from './core.js';
+// Main タブ：上にダッシュボード（ランダムセリフ・進行中のシナリオ・ピン留めメモ）、下にツールやドライブへのリンク集
+import { h, toast, store } from './util.js';
+import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions, find, openDetail } from './core.js';
 import { resizeImage } from './character.js';
+import { sessionColor } from './scenario.js';
+import { openOthers } from './others.js';
+import { currentSlot, pickLine, poolNow, openLines, speakerChip } from './lines.js';
 
 const T = 'links';
 const PRESET = ['ツール', 'Googleドライブ', 'セッション', 'キャラシ', '資料', 'その他'];
@@ -59,11 +62,75 @@ function board() {
   }
   return h('div', { class: 'link-board' }, cats.map(c => {
     const list = inCat(c);
-    return h('section', { class: 'tile link-group' },
-      h('div', { class: 'tile-head' }, h('h2', {}, c), h('span', { class: 'muted small link-count' }, list.length),
-        isEditor() ? h('button', { class: 'link-add', type: 'button', 'aria-label': `${c}にリンクを追加`, onclick: () => editLink(null, c) }, '＋') : null),
-      h('ul', { class: 'link-list' }, list.map(l => linkItem(l, list))));
+    return fold('g:' + c, 'tile link-group', [h('h2', {}, c), h('span', { class: 'muted small link-count' }, list.length)],
+      h('ul', { class: 'link-list' }, list.map(l => linkItem(l, list))),
+      isEditor() ? h('button', { class: 'link-add-row', type: 'button', onclick: () => editLink(null, c) }, `＋ ${c}に追加`) : null);
   }));
+}
+
+/* ---------- 開閉（右上の＋／－。開いているかどうかは端末ごとに覚える） ---------- */
+const FOLD_KEY = 'homeFold';
+const isClosed = id => !!store.get(FOLD_KEY, {})[id];
+function fold(id, cls, head, ...body) {
+  return h('details', {
+    class: 'fold ' + cls, open: !isClosed(id),
+    ontoggle: e => { const m = store.get(FOLD_KEY, {}); if (e.target.open) delete m[id]; else m[id] = 1; store.set(FOLD_KEY, m); },
+  },
+  h('summary', { class: 'tile-head' }, head),
+  h('div', { class: 'fold-body' }, body));
+}
+
+/* ---------- ダッシュボード ---------- */
+let lineId = null;   // いま出しているセリフ
+
+function lineCard(fresh) {
+  const slot = currentSlot();
+  const pool = poolNow();
+  if (fresh || !pool.some(l => l.id === lineId)) lineId = pickLine(lineId)?.id || null;
+  const l = lineId && find('lines', lineId);
+  const next = () => { lineId = pickLine(lineId)?.id || null; refresh(); };
+  const menu = () => [{ label: 'セリフの一覧・追加', onClick: () => openLines(refresh) }];
+  return fold('dash:line', 'tile dash-card dash-line',
+    [h('h2', {}, 'セリフ'), h('span', { class: 'muted small dash-sub' }, `${slot.label}（${slot.hours}）`), kebab(menu)],
+    l ? h('button', { class: 'line-say', type: 'button', title: 'タップで次のセリフ', onclick: next },
+      h('span', { class: 'line-text' }, l.body),
+      speakerChip(l))
+      : h('div', { class: 'dash-empty' },
+        h('span', { class: 'muted small' }, S.lines.length ? 'この時間帯のセリフはまだありません' : 'セリフを登録すると、開くたびにランダムで表示します'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => openLines(refresh) }, '＋ セリフを追加')));
+}
+
+function liveCard() {
+  const list = S.sessions.filter(s => s.status === '進行中').sort(byPosition);
+  if (!list.length) return null;
+  return fold('dash:live', 'tile dash-card dash-live',
+    [h('h2', {}, '進行中'), h('span', { class: 'muted small dash-sub' }, list.length)],
+    h('ul', { class: 'live-list' }, list.map(s => {
+      const pcs = (s.pc_ids || []).map(id => find('characters', id)?.name).filter(Boolean);
+      return h('li', { class: 'live-row', style: { '--c': sessionColor(s) || 'var(--accent)' } },
+        h('button', { class: 'live-main', type: 'button', onclick: () => openDetail('sessions', s.id) },
+          h('b', { class: 'live-title' }, s.title || '（無題）'),
+          h('span', { class: 'muted small live-meta' }, [s.system, s.kp && `KP：${s.kp}`, pcs.length && `PC：${pcs.join('・')}`].filter(Boolean).join('　'))),
+        // ココフォリアのボタンは ふみ・さよ にだけ（閲覧リンクの人には出さない）
+        isEditor() && s.ccfolia_url ? h('a', { class: 'btn primary small live-go', href: s.ccfolia_url, target: '_blank', rel: 'noopener noreferrer' }, 'ココフォリアを開く') : null);
+    })));
+}
+
+function memoCard() {
+  const list = S.memos.filter(m => m.pinned && !m.done && (m.body || '').trim()).sort(byPosition);
+  if (!list.length) return null;
+  const shown = list.slice(0, 3);
+  return fold('dash:memo', 'tile dash-card dash-memo',
+    [h('h2', {}, '📌 ピン留めメモ'), h('span', { class: 'muted small dash-sub' }, list.length)],
+    h('ul', { class: 'pm-list' }, shown.map(m => h('li', {},
+      h('button', { class: `pm-item mc-${m.color || 'yellow'}`, type: 'button', onclick: () => openOthers('memo') }, m.body)))),
+    list.length > shown.length ? h('button', { class: 'pm-more muted small', type: 'button', onclick: () => openOthers('memo') }, `ほか ${list.length - shown.length} 件 →`) : null);
+}
+
+function dashboard(fresh) {
+  // セリフとピン留めメモは ふみ・さよ だけ（閲覧リンクの人には出さない）
+  const cards = [isEditor() && lineCard(fresh), liveCard(), isEditor() && memoCard()].filter(Boolean);
+  return cards.length ? h('div', { class: 'dash' }, cards) : null;
 }
 
 /* ---------- 追加・編集 ---------- */
@@ -147,15 +214,45 @@ async function removeLink(l) {
   } catch (e) { toast('削除できませんでした：' + e.message); }
 }
 
-function render(main) {
+function render(main, fresh = true) {
+  const y = window.scrollY, inner = main.querySelector('.link-board')?.scrollTop || 0;
   main.replaceChildren(h('div', { class: 'home' },
+    dashboard(fresh),
     h('div', { class: 'home-head' }, h('h1', {}, 'Links'),
       isEditor() ? [
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => openTrash(T, s => s.title || s.url, refresh) }, 'ゴミ箱'),
         h('button', { class: 'btn primary small', type: 'button', onclick: () => editLink(null) }, '＋ 追加'),
       ] : null),
     board()));
+  fit();
+  // 書き直しでスクロールの位置が戻らないように
+  if (!fresh) { window.scrollTo(0, y); const b = main.querySelector('.link-board'); if (b) b.scrollTop = inner; }
 }
-function refresh() { const m = document.getElementById('main'); if (m && S.tab === 'main') render(m); }
+
+/* ---------- 画面の高さ ----------
+   ふだんは画面の高さに収め、リンク集の部分だけがスクロールする（0.2 からの作り）。
+   開いたカードが増えてリンク集の場所が狭くなりすぎたときだけ、ページ全体をスクロールする形に切り替える */
+const MIN_LINKS_REM = 12;
+function fit() {
+  const home = document.querySelector('#main .home');
+  if (!home || S.tab !== 'main') { document.body.classList.remove('home-free'); return; }
+  const wasFree = home.classList.contains('free');
+  home.classList.remove('free');
+  document.body.classList.remove('home-free');
+  const board = home.querySelector('.link-board');
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+  const tooSmall = board && board.clientHeight < Math.min(board.scrollHeight, MIN_LINKS_REM * rem) - 1;
+  home.classList.toggle('free', !!tooSmall);
+  document.body.classList.toggle('home-free', !!tooSmall);
+  if (wasFree && !tooSmall) window.scrollTo(0, 0);
+}
+let fitTimer = 0;
+const fitSoon = () => { cancelAnimationFrame(fitTimer); fitTimer = requestAnimationFrame(fit); };
+window.addEventListener('resize', fitSoon);
+// カードやグループを＋／－で開け閉めしたとき（toggle はバブリングしないので、取り込みで拾う）
+document.addEventListener('toggle', e => { if (e.target.closest?.('#main .home')) fitSoon(); }, true);
+document.fonts?.ready?.then(fitSoon);   // 文字の読み込みで高さが変わるため
+// 開き直したとき（タブを開いたとき）だけ新しいセリフを選ぶ。保存や同時編集での書き直しでは、いまのセリフのまま
+function refresh() { const m = document.getElementById('main'); if (m && S.tab === 'main') render(m, false); }
 
 views.main = { render, refresh };

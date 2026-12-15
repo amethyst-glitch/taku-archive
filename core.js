@@ -7,7 +7,7 @@ export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, {
 
 export const S = {
   db: null, me: null, members: [],
-  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], label_colors: [], songs: [], latestQuotes: [],
+  sessions: [], characters: [], events: [], house_rules: [], custom_fields: [], messages: [], memos: [], links: [], label_colors: [], songs: [], lines: [], latestQuotes: [],
   tab: 'main', open: null, presence: [],
   mode: 'view',          // 詳細画面：'view'（閲覧） / 'edit'（編集）
 };

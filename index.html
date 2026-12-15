@@ -24,7 +24,7 @@
     // ※ .js のファイルを新しく足したときは、下の FILES に名前を足すこと
     (async () => {
       const FILES = ['app', 'changelog', 'character', 'config', 'core', 'db', 'events', 'fields', 'home',
-        'others', 'rules', 'rules-data', 'scenario', 'songs', 'util'];
+        'lines', 'others', 'rules', 'rules-data', 'scenario', 'songs', 'util'];
       let v = '';
       try {
         const t = await (await fetch('changelog.js?t=' + Date.now(), { cache: 'no-store' })).text();
