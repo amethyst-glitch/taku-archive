@@ -5,7 +5,7 @@ import { h, store, toast } from './util.js';
 import {
   S, views, FONT_SIZES, isEditor, memberColor, renderTab, setTab, route, renderDetail, refreshList, syncDetail,
   flushSaves, hasPending, pendingFor, closeDetail, paintPresence, reloadTable, copyShareLink, ask,
-  closeMenu, closeDrawer, drawerOpen,
+  closeMenu, closeDrawer, drawerOpen, openMenu,
 } from './core.js';
 import './home.js';
 import './scenario.js';
@@ -24,6 +24,27 @@ const TABS = [
   { id: 'others', label: 'Others', icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>' },
 ];
 
+/* ---------------- 色の着せ替え（端末ごとに覚える） ----------------
+   色の中身は style.css の :root[data-theme="…"]。最初の読み込みでちらつかないよう、index.html でも先に data-theme を付けている */
+const THEMES = [
+  { id: 'pink', label: 'ピンク', dot: '#CA495C' },
+  { id: 'pistachio', label: 'ピスタチオ', dot: '#548235' },
+  { id: 'charcoal', label: 'チャコール', dot: '#4E454A' },
+  { id: 'lavender', label: 'ラベンダー', dot: '#8366BC' },
+  { id: 'aqua', label: '水色', dot: '#467F81' },
+];
+const DEFAULT_THEME = 'lavender';
+const curTheme = () => { const t = store.get('theme', DEFAULT_THEME); return THEMES.some(x => x.id === t) ? t : DEFAULT_THEME; };
+function applyTheme() {
+  const t = curTheme();
+  if (t === DEFAULT_THEME) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  // ブラウザの上の帯（スマホのアドレスバーなど）の色も、いまの背景に合わせる
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (bg) document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', bg));
+}
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+window.addEventListener('load', applyTheme);   // style.css を読み終えてから、上の帯の色をもう一度合わせる
+
 main().catch(err => {
   console.error(err);
   document.body.replaceChildren(h('main', { class: 'login' }, h('h1', {}, CONFIG.appName),
@@ -32,6 +53,7 @@ main().catch(err => {
 
 async function main() {
   applyFontSize();
+  applyTheme();
   S.db = await createDB();
   S.me = await S.db.init();
   if (S.me.role === 'none') return renderLogin();
@@ -135,13 +157,25 @@ function enableTabSwipe() {
 }
 
 function renderHeader() {
+  // 「表示」：文字の大きさと色（着せ替え）を選ぶ
   const fontBtn = h('button', {
-    class: 'btn ghost small', type: 'button', title: '文字の大きさ',
-    onclick: () => {
-      const i = (Math.min(store.get('font2', 1), FONT_SIZES.length - 1) + 1) % FONT_SIZES.length;
-      store.set('font2', i); applyFontSize(); fontBtn.textContent = '文字 ' + FONT_SIZES[i].label;
+    class: 'btn ghost small', type: 'button', title: '文字の大きさ・色', 'aria-haspopup': 'menu',
+    onclick: e => {
+      const fi = Math.min(store.get('font2', 1), FONT_SIZES.length - 1);
+      const check = on => h('span', { class: 'disp-check', 'aria-hidden': 'true' }, on ? '✓' : '');
+      openMenu(e.currentTarget, [
+        ...FONT_SIZES.map((f, i) => ({
+          label: [check(i === fi), `文字 ${f.label}`],
+          onClick: () => { store.set('font2', i); applyFontSize(); },
+        })),
+        'sep',
+        ...THEMES.map(t => ({
+          label: [check(t.id === curTheme()), h('span', { class: 'disp-dot', style: { '--d': t.dot }, 'aria-hidden': 'true' }), t.label],
+          onClick: () => { store.set('theme', t.id); applyTheme(); },
+        })),
+      ]);
     },
-  }, '文字 ' + FONT_SIZES[Math.min(store.get('font2', 1), FONT_SIZES.length - 1)].label);
+  }, '表示');
 
   const right = [];
   if (isEditor()) right.push(h('button', { class: 'btn ghost small', type: 'button', onclick: copyShareLink }, '共有'));

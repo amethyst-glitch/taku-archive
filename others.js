@@ -167,7 +167,7 @@ function renderMessages(box) {
     } catch (e) { ta.value = body; toast('送れませんでした：' + e.message); }
   };
   box.replaceChildren(
-    badgeNotice(),
+    badgeNotice() || '',   // 案内を出さないとき null のまま渡すと「null」と表示されるため
     h('div', { id: 'pinned', class: 'pinned' }),
     h('div', { id: 'msgs', class: 'msgs' }),
     h('form', { class: 'composer', onsubmit: e => { e.preventDefault(); send(); } },

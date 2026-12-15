@@ -163,7 +163,7 @@ const BLANK = {
   label_colors: () => ({ kind: 'tag', name: '', color: '' }),
   rule_cards: () => ({ system: 'emoklore', title: '', lead: '', items: {}, position: null }),
   skill_rows: () => ({ list: 'emoklore', grp: '', name: '', val: '', note: '', emo: '', v6: '', v7: '', position: null }),
-  lines: () => ({ body: '', character_id: null, speaker: '', slot: 'all', position: null }),
+  lines: () => ({ body: '', character_id: null, speaker: '', slot: 'all', position: null, image: '' }),
 };
 
 function seed() {

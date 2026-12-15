@@ -4,7 +4,7 @@ import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSave
 import { resizeImage } from './character.js';
 import { sessionColor } from './scenario.js';
 import { openOthers } from './others.js';
-import { currentSlot, pickLine, poolNow, openLines, speakerChip } from './lines.js';
+import { currentSlot, pickLine, poolNow, openLines, speechBubble } from './lines.js';
 
 const T = 'links';
 const PRESET = ['ツール', 'Googleドライブ', 'セッション', 'キャラシ', '資料', 'その他'];
@@ -80,57 +80,70 @@ function fold(id, cls, head, ...body) {
   h('div', { class: 'fold-body' }, body));
 }
 
+/* ---------- 見出しつきのまとまり（Active Sessions／Pinned Notes／Links）。右上の＋／－で開け閉め ---------- */
+function section(id, cls, title, extras, ...body) {
+  const wrap = h('section', { class: `home-sec ${cls}` + (isClosed(id) ? ' closed' : '') });
+  const bodyEl = h('div', { class: 'sec-body', hidden: isClosed(id) }, body);
+  const btn = h('button', { class: 'sec-toggle', type: 'button', 'aria-expanded': String(!isClosed(id)), 'aria-label': `${title}を開く／閉じる` }, isClosed(id) ? '＋' : '－');
+  btn.addEventListener('click', () => {
+    const m = store.get(FOLD_KEY, {});
+    const close = !m[id];
+    if (close) m[id] = 1; else delete m[id];
+    store.set(FOLD_KEY, m);
+    wrap.classList.toggle('closed', close); bodyEl.hidden = close;
+    btn.textContent = close ? '＋' : '－'; btn.setAttribute('aria-expanded', String(!close));
+    fitSoon();
+  });
+  wrap.append(h('div', { class: 'home-head' }, h('h1', {}, title), extras, btn), bodyEl);
+  return wrap;
+}
+
 /* ---------- ダッシュボード ---------- */
 let lineId = null;   // いま出しているセリフ
 
+// その時間帯のキャラのひとことを、吹き出しで（見出しは出さない）
 function lineCard(fresh) {
-  const slot = currentSlot();
   const pool = poolNow();
   if (fresh || !pool.some(l => l.id === lineId)) lineId = pickLine(lineId)?.id || null;
   const l = lineId && find('lines', lineId);
   const next = () => { lineId = pickLine(lineId)?.id || null; refresh(); };
   const menu = () => [{ label: 'セリフの一覧・追加', onClick: () => openLines(refresh) }];
-  return fold('dash:line', 'tile dash-card dash-line',
-    [h('h2', {}, 'セリフ'), h('span', { class: 'muted small dash-sub' }, `${slot.label}（${slot.hours}）`), kebab(menu)],
-    l ? h('button', { class: 'line-say', type: 'button', title: 'タップで次のセリフ', onclick: next },
-      h('span', { class: 'line-text' }, l.body),
-      speakerChip(l))
+  const slot = currentSlot();
+  return h('div', { class: 'say-wrap' },
+    l ? speechBubble(l, next)
       : h('div', { class: 'dash-empty' },
-        h('span', { class: 'muted small' }, S.lines.length ? 'この時間帯のセリフはまだありません' : 'セリフを登録すると、開くたびにランダムで表示します'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => openLines(refresh) }, '＋ セリフを追加')));
+        h('span', { class: 'muted small' }, S.lines.length ? `${slot.label}（${slot.hours}）のセリフはまだありません` : 'セリフを登録すると、その時間帯のキャラのひとことが出ます'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => openLines(refresh) }, '＋ セリフを追加')),
+    kebab(menu));
 }
 
-function liveCard() {
+function liveSec() {
   const list = S.sessions.filter(s => s.status === '進行中').sort(byPosition);
   if (!list.length) return null;
-  return fold('dash:live', 'tile dash-card dash-live',
-    [h('h2', {}, '進行中'), h('span', { class: 'muted small dash-sub' }, list.length)],
-    h('ul', { class: 'live-list' }, list.map(s => {
-      const pcs = (s.pc_ids || []).map(id => find('characters', id)?.name).filter(Boolean);
-      return h('li', { class: 'live-row', style: { '--c': sessionColor(s) || 'var(--accent)' } },
-        h('button', { class: 'live-main', type: 'button', onclick: () => openDetail('sessions', s.id) },
-          h('b', { class: 'live-title' }, s.title || '（無題）'),
-          h('span', { class: 'muted small live-meta' }, [s.system, s.kp && `KP：${s.kp}`, pcs.length && `PC：${pcs.join('・')}`].filter(Boolean).join('　'))),
-        // ココフォリアのボタンは ふみ・さよ にだけ（閲覧リンクの人には出さない）
-        isEditor() && s.ccfolia_url ? h('a', { class: 'btn primary small live-go', href: s.ccfolia_url, target: '_blank', rel: 'noopener noreferrer' }, 'ココフォリアを開く') : null);
-    })));
+  return section('sec:live', 'live-sec', 'Active Sessions', null,
+    h('ul', { class: 'live-list' }, list.map(s => h('li', { class: 'live-row', style: { '--c': sessionColor(s) || 'var(--accent)' } },
+      h('button', { class: 'live-main', type: 'button', onclick: () => openDetail('sessions', s.id) },
+        h('b', { class: 'live-title' }, s.title || '（無題）'),
+        h('span', { class: 'muted small live-meta' }, [s.system, s.kp && `KP：${s.kp}`].filter(Boolean).join('　'))),
+      // ココフォリアの部屋へのボタンは ふみ・さよ にだけ（閲覧リンクの人には出さない）
+      isEditor() && s.ccfolia_url ? h('a', { class: 'live-go', href: s.ccfolia_url, target: '_blank', rel: 'noopener noreferrer', title: 'ココフォリアの部屋を開く' }, '部屋') : null))));
 }
 
-function memoCard() {
+function memoSec() {
   const list = S.memos.filter(m => m.pinned && !m.done && (m.body || '').trim()).sort(byPosition);
   if (!list.length) return null;
   const shown = list.slice(0, 3);
-  return fold('dash:memo', 'tile dash-card dash-memo',
-    [h('h2', {}, '📌 ピン留めメモ'), h('span', { class: 'muted small dash-sub' }, list.length)],
+  return section('sec:memo', 'memo-sec', 'Pinned Notes', null,
     h('ul', { class: 'pm-list' }, shown.map(m => h('li', {},
-      h('button', { class: `pm-item mc-${m.color || 'yellow'}`, type: 'button', onclick: () => openOthers('memo') }, m.body)))),
+      h('button', { class: `pm-item mc-${m.color || 'yellow'}`, type: 'button', onclick: () => openOthers('memo') }, h('span', { class: 'pm-text' }, m.body))))),
     list.length > shown.length ? h('button', { class: 'pm-more muted small', type: 'button', onclick: () => openOthers('memo') }, `ほか ${list.length - shown.length} 件 →`) : null);
 }
 
 function dashboard(fresh) {
   // セリフとピン留めメモは ふみ・さよ だけ（閲覧リンクの人には出さない）
-  const cards = [isEditor() && lineCard(fresh), liveCard(), isEditor() && memoCard()].filter(Boolean);
-  return cards.length ? h('div', { class: 'dash' }, cards) : null;
+  const secs = [liveSec(), isEditor() && memoSec()].filter(Boolean);
+  const parts = [isEditor() && lineCard(fresh), secs.length && h('div', { class: 'dash-row' + (secs.length > 1 ? ' pair' : '') }, secs)].filter(Boolean);
+  return parts.length ? h('div', { class: 'dash' }, parts) : null;
 }
 
 /* ---------- 追加・編集 ---------- */
@@ -218,12 +231,11 @@ function render(main, fresh = true) {
   const y = window.scrollY, inner = main.querySelector('.link-board')?.scrollTop || 0;
   main.replaceChildren(h('div', { class: 'home' },
     dashboard(fresh),
-    h('div', { class: 'home-head' }, h('h1', {}, 'Links'),
-      isEditor() ? [
+    section('sec:links', 'links-sec', 'Links',
+      isEditor() ? h('span', { class: 'sec-actions' },
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => openTrash(T, s => s.title || s.url, refresh) }, 'ゴミ箱'),
-        h('button', { class: 'btn primary small', type: 'button', onclick: () => editLink(null) }, '＋ 追加'),
-      ] : null),
-    board()));
+        h('button', { class: 'btn primary small', type: 'button', onclick: () => editLink(null) }, '＋ 追加')) : null,
+      board())));
   fit();
   // 書き直しでスクロールの位置が戻らないように
   if (!fresh) { window.scrollTo(0, y); const b = main.querySelector('.link-board'); if (b) b.scrollTop = inner; }
@@ -241,7 +253,9 @@ function fit() {
   document.body.classList.remove('home-free');
   const board = home.querySelector('.link-board');
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
-  const tooSmall = board && board.clientHeight < Math.min(board.scrollHeight, MIN_LINKS_REM * rem) - 1;
+  // リンク集が狭くなりすぎたとき、または（Links を閉じていても）開いたものが画面に入りきらないとき
+  const tooSmall = (board && board.offsetParent && board.clientHeight < Math.min(board.scrollHeight, MIN_LINKS_REM * rem) - 1)
+    || home.scrollHeight > home.clientHeight + 1;
   home.classList.toggle('free', !!tooSmall);
   document.body.classList.toggle('home-free', !!tooSmall);
   if (wasFree && !tooSmall) window.scrollTo(0, 0);

@@ -1025,3 +1025,7 @@ do $$
 begin
   begin alter publication supabase_realtime add table public.lines; exception when duplicate_object then null; end;
 end $$;
+
+-- ---------- 0.30：セリフごとの画像（表情など） ----------
+-- 空のときは、話した人のキャラの画像を使う。画像は avatars（キャラ画像と同じ置き場）に保存
+alter table public.lines add column if not exists image text not null default '';

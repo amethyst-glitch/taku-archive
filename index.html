@@ -22,6 +22,11 @@
     // 古いファイルがブラウザに残って表示されないように、いまの版（changelog.js のいちばん上の ver）を
     // ファイル名の後ろに付けて読み込む（例：core.js?v=0.25）。版が変わると、別のファイルとして読み直される。
     // ※ .js のファイルを新しく足したときは、下の FILES に名前を足すこと
+    // 着せ替えの色（Main 右上の「表示」で選ぶ）を、画面が出る前に付けておく（ちらつかないように）
+    try {
+      const t = JSON.parse(localStorage.getItem('theme') || 'null');
+      if (t && t !== 'lavender') document.documentElement.dataset.theme = t;
+    } catch (e) { /* 読めなければ初期の色 */ }
     (async () => {
       const FILES = ['app', 'changelog', 'character', 'config', 'core', 'db', 'events', 'fields', 'home',
         'lines', 'others', 'rules', 'rules-data', 'scenario', 'songs', 'util'];

@@ -1,6 +1,7 @@
-// ランダムセリフ：Main のダッシュボードに、時間帯に合ったセリフを1つずつ出す（見えるのは ふみ・さよ だけ）
+// ランダムセリフ：Main のダッシュボードに、その時間帯のキャラの日常のひとことを、吹き出しで1つずつ出す（見えるのは ふみ・さよ だけ）
 import { h, toast } from './util.js';
-import { S, find, avatar, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash } from './core.js';
+import { S, find, avatar, charColor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash } from './core.js';
+import { resizeImage } from './character.js';
 
 const T = 'lines';
 
@@ -57,7 +58,7 @@ export function openLines(changed) {
         : h('p', { class: 'muted small ln-none' }, 'まだありません'));
   });
   openModal('セリフ',
-    h('p', { class: 'muted small' }, 'Main を開くたびに、いまの時間帯（と全日）のセリフから1つをランダムで出します。カードをタップすると次のセリフに変わります。ふみ・さよ にだけ見えます。'),
+    h('p', { class: 'muted small' }, 'その時間帯のキャラたちの日常をのぞくような、ひとことを登録します。Main を開くたびに、いまの時間帯（と全日）のセリフから1つをランダムで、話しているキャラの吹き出しで出します。吹き出しを押すと次のセリフに変わります。ふみ・さよ にだけ見えます。'),
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => openTrash(T, s => `「${(s.body || '').slice(0, 30)}」`, () => openLines()) }, 'ゴミ箱'),
       h('button', { class: 'btn primary small', type: 'button', onclick: () => editLine(null) }, '＋ セリフを追加')),
@@ -75,8 +76,10 @@ function lineRow(l, list, i) {
   ];
   return h('li', { class: 'ln-row' },
     h('button', { class: 'ln-item', type: 'button', onclick: () => editLine(l) },
-      h('span', { class: 'ln-body' }, l.body || '（空のセリフ）'),
-      sp.name && h('span', { class: 'ln-who muted small' }, '― ', sp.name)),
+      face(l, 34),
+      h('span', { class: 'ln-text' },
+        sp.name && h('span', { class: 'ln-who muted small' }, sp.name),
+        h('span', { class: 'ln-body' }, l.body || '（空のセリフ）'))),
     kebab(menu));
 }
 
@@ -84,8 +87,8 @@ function lineRow(l, list, i) {
 const FREE = '__free';
 function editLine(l, slot) {
   const isNew = !l;
-  const cur = l || { body: '', character_id: null, speaker: '', slot: slot || 'all' };
-  const body = h('textarea', { rows: 3, placeholder: '例：大丈夫、ちゃんと覚えてるから。' });
+  const cur = l || { body: '', character_id: null, speaker: '', slot: slot || 'all', image: '' };
+  const body = h('textarea', { rows: 3, placeholder: '例：ねえ、もうお昼食べた？ 私はこれから。' });
   body.value = cur.body || '';
 
   // 話した人：キャラから選ぶ。キャラにいない人だけ手入力
@@ -107,6 +110,31 @@ function editLine(l, slot) {
   const slotSel = h('select', {}, SLOTS.map(s => h('option', { value: s.id }, `${s.label}（${s.hours}）`)));
   slotSel.value = slotOf(cur.slot).id;
 
+  // セリフの画像（表情など）：選ばないときは、キャラの画像を使う
+  let image = cur.image || '';
+  let busy = false;
+  const preview = h('span', { class: 'ln-img-preview' });
+  const file = h('input', {
+    type: 'file', accept: 'image/*', hidden: true,
+    onchange: async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f || busy) return;
+      busy = true; pickBtn.textContent = '処理中…'; pickBtn.disabled = true;
+      try { image = await S.db.uploadImage(await resizeImage(f, 240, true)); drawImg(); }
+      catch (e) { toast('画像を設定できませんでした：' + (e.message || '読み込みエラー')); }
+      finally { busy = false; pickBtn.textContent = '画像を選ぶ'; pickBtn.disabled = false; }
+    },
+  });
+  const pickBtn = h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, '画像を選ぶ');
+  const clearBtn = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { image = ''; drawImg(); } }, '外す');
+  const drawImg = () => {
+    const isFree = who.value === FREE;
+    preview.replaceChildren(face({ image, character_id: !isFree && who.value ? who.value : null, speaker: isFree ? free.value : '' }, 52));
+    clearBtn.hidden = !image;
+  };
+  who.addEventListener('change', drawImg); free.addEventListener('input', drawImg);
+  drawImg();
+
   const save = async () => {
     const isFree = who.value === FREE;
     const v = {
@@ -114,14 +142,18 @@ function editLine(l, slot) {
       character_id: !isFree && who.value ? who.value : null,
       speaker: isFree ? free.value.trim() : '',
       slot: slotSel.value,
+      image,
     };
+    if (busy) { toast('画像を処理中です。少し待ってから保存してください'); return; }
     if (!v.body) { toast('セリフを入れてください'); body.focus(); return; }
     try {
       if (isNew) {
         const max = Math.max(0, ...S.lines.filter(x => x.slot === v.slot).map(x => x.position ?? 0));
-        S.lines.push(await S.db.create(T, { ...v, position: max + 10 }));
+        // 画像が空のときは送らない（SQL を実行し直す前の、画像の欄がない DB でも追加できるように）
+        const { image: img, ...rest } = v;
+        S.lines.push(await S.db.create(T, { ...rest, ...(img ? { image: img } : {}), position: max + 10 }));
       } else {
-        for (const [k, x] of Object.entries(v)) if ((l[k] ?? null) !== x && !(k === 'speaker' && (l[k] ?? '') === x)) queueSave(T, l.id, k, x);
+        for (const [k, x] of Object.entries(v)) if ((l[k] ?? null) !== x && !(['speaker', 'image'].includes(k) && (l[k] ?? '') === x)) queueSave(T, l.id, k, x);
         await flushSaves();
       }
       onChange();
@@ -136,6 +168,9 @@ function editLine(l, slot) {
       h('label', { class: 'lk-field' }, h('span', {}, '話した人'), who),
       freeWrap,
       h('label', { class: 'lk-field' }, h('span', {}, '時間帯'), slotSel),
+      h('div', { class: 'lk-field' }, h('span', {}, '画像（任意）'),
+        h('div', { class: 'lk-icon-row' }, preview, pickBtn, clearBtn, file),
+        h('span', { class: 'muted small' }, '表情などをセリフごとに選べます。選ばないときはキャラの画像を使います')),
       h('div', { class: 'row-actions end' },
         h('button', { class: 'btn ghost', type: 'button', onclick: () => openLines() }, '一覧に戻る'),
         !isNew && h('button', { class: 'btn ghost danger', type: 'button', onclick: () => removeLine(l) }, 'ゴミ箱へ'),
@@ -154,9 +189,27 @@ async function removeLine(l) {
   } catch (e) { toast('削除できませんでした：' + e.message); }
 }
 
-// ダッシュボードのカードに出す、話した人の表示（キャラなら小さいアイコンつき）
-export function speakerChip(l) {
+// 話している人の顔：セリフの画像 → キャラの画像 → 名前の頭文字の丸
+export function face(l, size) {
   const sp = speakerOf(l);
-  if (!sp.name) return null;
-  return h('span', { class: 'ln-speaker' }, sp.char ? avatar(sp.char, 22) : null, h('span', {}, sp.name));
+  if (l.image) {
+    const img = h('img', { class: 'ln-face', src: l.image, alt: '', loading: 'lazy', decoding: 'async', width: size, height: size,
+      style: { width: size + 'px', height: size + 'px', '--c': sp.char ? charColor(sp.char) : 'var(--line)' } });
+    img.addEventListener('error', () => img.replaceWith(face({ ...l, image: '' }, size)), { once: true });
+    return img;
+  }
+  if (sp.char) { const a = avatar(sp.char, size); a.classList.add('ln-face'); return a; }
+  const a = avatar({ name: sp.name || '？', color: 'var(--muted)' }, size);
+  a.classList.add('ln-face');
+  return a;
+}
+
+// ダッシュボードの吹き出し（キャラが話しているように）。吹き出しを押すと次のセリフ
+export function speechBubble(l, onNext) {
+  const sp = speakerOf(l);
+  return h('div', { class: 'say' },
+    face(l, 56),
+    h('div', { class: 'say-main' },
+      sp.name && h('span', { class: 'say-name', style: { '--c': sp.char ? charColor(sp.char) : 'var(--muted)' } }, sp.name),
+      h('button', { class: 'say-bubble', type: 'button', title: 'タップで次のセリフ', onclick: onNext }, l.body)));
 }
