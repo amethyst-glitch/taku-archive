@@ -806,8 +806,12 @@ textarea { field-sizing: content; min-height: 40px; }
 .tl-wrap { margin-bottom: .9rem; }
 .tl-jump { display: flex; align-items: center; gap: .4rem; justify-content: flex-end; margin-bottom: .35rem; }
 .tl-jump select { width: auto; min-height: 32px; padding: .1em .5em; }
+.tl-jump .tl-free { margin-right: .3rem; }
+/* ふだんは横に動かない（縦だけ）。「スクロール」を押しているあいだだけ横にも動く */
+.tl-scroll { overflow-x: hidden; overflow-y: auto; touch-action: pan-y; }
+.tl-scroll.free { overflow-x: auto; touch-action: auto; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .tl-scroll {
-  overflow: auto; max-height: 62vh; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  max-height: 62vh; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
 }
 .tl-canvas { position: relative; }

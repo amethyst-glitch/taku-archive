@@ -129,7 +129,7 @@ function render(main) {
       class: 'cal-wrap tl-wrap', open: store.get('tlOpen', true),
       ontoggle: e => { store.set('tlOpen', e.target.open); if (e.target.open) drawTimeline(); },
     },
-      h('summary', {}, h('span', {}, 'タイムライン'), h('span', { class: 'muted small' }, '1画面で約1年・横にスクロール')),
+      h('summary', {}, h('span', {}, 'タイムライン'), h('span', { class: 'muted small' }, '1画面で約1年')),
       h('div', { id: 'tl' })),
     h('p', { id: 'ev-count', class: 'muted small ev-count' }),
     h('div', { id: 'timeline', class: 'timeline' }));
@@ -378,6 +378,7 @@ function calWeeks(y, m, first, spans, days) {
 
 /* ---------------- タイムライン（どの出来事がいつまで続いたか） ---------------- */
 let tlItems = [], tlScroll = null;
+let tlFree = false;   // タイムラインを横に動かせる状態か（「スクロール」ボタン）
 const DAY = 864e5;
 const TL_ROW = 30, TL_HEAD = 40;
 
@@ -460,7 +461,19 @@ function drawTimeline() {
     h('div', { class: 'tl-canvas', style: { width: `${W}px` } },
       h('div', { class: 'tl-head', style: { width: `${W}px`, height: `${TL_HEAD}px` } }, head),
       h('div', { class: 'tl-rows', style: { width: `${W}px`, height: `${H}px` } }, grid, bars)));
-  box.replaceChildren(h('div', { class: 'tl-jump' }, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
+  // 横スクロールは「スクロール」を押しているあいだだけ（画面を左右にスワイプしてタブを移る操作とぶつからないように）
+  const paintFree = () => {
+    scroll.classList.toggle('free', tlFree);
+    if (tlFree) scroll.dataset.noswipe = ''; else delete scroll.dataset.noswipe;
+    freeBtn.classList.toggle('primary', tlFree);
+    freeBtn.setAttribute('aria-pressed', String(tlFree));
+  };
+  const freeBtn = h('button', {
+    class: 'btn small tl-free', type: 'button', title: 'タイムラインを横に動かせるようにする（もう一度押すと戻ります）',
+    onclick: () => { tlFree = !tlFree; paintFree(); },
+  }, 'スクロール');
+  paintFree();
+  box.replaceChildren(h('div', { class: 'tl-jump' }, freeBtn, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
   // 前に見ていた位置か、カレンダーで見ている年から始める
   if (tlScroll) { scroll.scrollLeft = tlScroll[0]; scroll.scrollTop = tlScroll[1]; }
   else scroll.scrollLeft = xOf(Date.UTC(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1, 0, 1) / DAY);
