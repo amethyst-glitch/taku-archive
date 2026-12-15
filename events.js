@@ -377,7 +377,7 @@ function calWeeks(y, m, first, spans, days) {
 }
 
 /* ---------------- タイムライン（どの出来事がいつまで続いたか） ---------------- */
-let tlItems = [], tlScroll = null, tlSig = '';
+let tlItems = [], tlScroll = null;
 let tlFree = false;   // タイムラインを横に動かせる状態か（「スクロール」ボタン）
 const DAY = 864e5;
 const TL_ROW = 30, TL_HEAD = 40;
@@ -437,35 +437,34 @@ function drawTimeline() {
     return { it, sp, x, w, right, inside, lane: rowNo };
   });
   const H = (rowNo + 1) * TL_ROW + 8;
-  const goYear = y => { scroll.scrollLeft = xOf(Date.UTC(y, 0, 1) / DAY); follow(true); };
+  const goYear = y => { scroll.scrollLeft = xOf(Date.UTC(y, 0, 1) / DAY); slide(); };
 
-  // 横に動かすと、縦も「いま画面に入っている項目のうち、いちばん上の行」へついていく（斜めに進む）。
-  // 項目のない空白の行に画面が止まらないように。画面に項目がない期間では、次に来る項目の行に合わせる
-  let lastLeft = null, target = null, raf = 0, setTop = null;
-  const rowTop = () => {
-    const L = scroll.scrollLeft, R = L + scroll.clientWidth;
-    const hit = placed.find(p => p.right >= L && p.x <= R) || placed.find(p => p.x > R) || placed[placed.length - 1];
-    return Math.min(Math.max(0, hit.lane * TL_ROW - 4), Math.max(0, scroll.scrollHeight - scroll.clientHeight));
+  // 縦には自分で動かせない。横の位置から縦の位置を計算して、行の並びをずらす（斜め下に進む）。
+  // 「その位置より右に続いている項目のうち、いちばん上の行」を、直前の1画面ぶんで平均してなめらかにする。
+  // 平均は今より左の位置だけでとるので、画面に入っている項目が上に隠れることはない
+  const byRight = [...placed].sort((a, b) => a.right - b.right);
+  const minLaneFrom = new Array(byRight.length + 1).fill(rowNo);
+  for (let i = byRight.length - 1; i >= 0; i--) minLaneFrom[i] = Math.min(minLaneFrom[i + 1], byRight[i].lane);
+  const firstLane = L => {   // 右端が L 以上の項目のうち、いちばん上の行
+    let lo = 0, hi = byRight.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (byRight[mid].right < L) lo = mid + 1; else hi = mid; }
+    return minLaneFrom[lo];
   };
-  const step = () => {
-    raf = 0;
-    if (target == null) return;
-    const d = target - scroll.scrollTop;
-    if (Math.abs(d) < 1.5) { scroll.scrollTop = target; setTop = scroll.scrollTop; target = null; return; }
-    scroll.scrollTop += d * 0.3; setTop = scroll.scrollTop;   // なめらかに近づける
-    raf = requestAnimationFrame(step);
+  // 見える高さは12行ぶんまで（画面の6割を超えない）。縦は自分では動かさないので、空白が広がりすぎないように
+  const viewH = Math.min(H, TL_ROW * 12 + 8, Math.max(TL_ROW * 4, Math.round(window.innerHeight * 0.62) - TL_HEAD));
+  const maxOff = Math.max(0, H - viewH);
+  let raf = 0;
+  const slide = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const L = scroll.scrollLeft, Wv = scroll.clientWidth, N = 12;
+      let sum = 0;
+      for (let k = 0; k < N; k++) sum += firstLane(L - (Wv * k) / N);
+      const off = Math.min(maxOff, Math.max(0, (sum / N) * TL_ROW - 4));
+      rowsEl.style.transform = `translateY(${-off}px)`;
+    });
   };
-  function follow(now) {
-    if (scroll.scrollLeft === lastLeft) {
-      // 横は動いていない＝自分で縦に動かした。ついていくのをやめる
-      if (setTop != null && Math.abs(scroll.scrollTop - setTop) > 1) target = null;
-      return;
-    }
-    lastLeft = scroll.scrollLeft;
-    target = rowTop();
-    if (now) { scroll.scrollTop = target; setTop = scroll.scrollTop; target = null; return; }
-    if (!raf) raf = requestAnimationFrame(step);
-  }
   const bars = placed.map(({ it, sp, x, w, inside, lane }) => {
     const label = h('span', { class: 'tl-label' + (inside ? ' in' : ''), style: inside && it.color && sp.kind === 'bar' ? { color: inkOn(it.color) } : null },
       it.type === 'birth' ? '🎂 ' : '', it.title);
@@ -484,13 +483,16 @@ function drawTimeline() {
     const y = new Date((base + (scroll.scrollLeft + scroll.clientWidth / 2) / pxDay) * DAY).getUTCFullYear();
     jumpSel.value = String(Math.min(y1, Math.max(y0, y)));
   };
+  const rowsEl = h('div', { class: 'tl-rows', style: { width: `${W}px`, height: `${H}px` } }, bars);
   const scroll = h('div', {
     class: 'tl-scroll',
-    onscroll: e => { follow(false); tlScroll = [e.target.scrollLeft, e.target.scrollTop]; syncYear(); },
+    onscroll: e => { slide(); tlScroll = [e.target.scrollLeft, 0]; syncYear(); },
   },
     h('div', { class: 'tl-canvas', style: { width: `${W}px` } },
       h('div', { class: 'tl-head', style: { width: `${W}px`, height: `${TL_HEAD}px` } }, head),
-      h('div', { class: 'tl-rows', style: { width: `${W}px`, height: `${H}px` } }, grid, bars)));
+      h('div', { class: 'tl-view', style: { width: `${W}px`, height: `${viewH}px` } },
+        h('div', { class: 'tl-grid', style: { width: `${W}px` } }, grid),
+        rowsEl)));
   // 横スクロールは「スクロール」を押しているあいだだけ（画面を左右にスワイプしてタブを移る操作とぶつからないように）
   const paintFree = () => {
     scroll.classList.toggle('free', tlFree);
@@ -505,14 +507,9 @@ function drawTimeline() {
   paintFree();
   box.replaceChildren(h('div', { class: 'tl-jump' }, freeBtn, h('span', { class: 'muted small' }, '年へ移動'), jumpSel), scroll);
   // 前に見ていた位置か、カレンダーで見ている年から始める
-  // 絞り込みなどで並ぶ項目が変わったときは、横の位置はそのままで、縦を今見えている項目の行に合わせ直す
-  const sig = placed.map(p => `${p.it.type}:${p.it.ref?.id}:${p.lane}`).join('|');
-  if (tlScroll) {
-    scroll.scrollLeft = tlScroll[0];
-    if (sig === tlSig) { scroll.scrollTop = tlScroll[1]; lastLeft = scroll.scrollLeft; setTop = scroll.scrollTop; }
-    else follow(true);
-  } else goYear(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1);
-  tlSig = sig;
+  // 絞り込みなどで並ぶ項目が変わっても、横の位置はそのまま（縦は横の位置から決まる）
+  if (tlScroll) { scroll.scrollLeft = tlScroll[0]; slide(); }
+  else goYear(F.calY && F.calY >= y0 && F.calY <= y1 ? F.calY : y1);
   syncYear();
 }
 window.addEventListener('resize', debounce(() => { if (S.tab === 'events') drawTimeline(); }, 200));

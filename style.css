@@ -812,17 +812,20 @@ textarea { field-sizing: content; min-height: 40px; }
 .tl-jump select { width: auto; min-height: 32px; padding: .1em .5em; }
 .tl-jump .tl-free { margin-right: .3rem; }
 /* ふだんは横に動かない（縦だけ）。「スクロール」を押しているあいだだけ横にも動く */
-.tl-scroll { overflow-x: hidden; overflow-y: auto; touch-action: pan-y; }
-.tl-scroll.free { overflow-x: auto; touch-action: auto; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.tl-scroll { overflow: hidden; touch-action: pan-y; }
+.tl-scroll.free { overflow-x: auto; overflow-y: hidden; touch-action: auto; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .tl-scroll {
-  max-height: 62vh; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  max-height: none; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
 }
 .tl-canvas { position: relative; }
 .tl-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line); }
 .tl-y { position: absolute; top: 2px; padding-left: 5px; font-weight: 700; font-size: .82em; color: var(--accent); white-space: nowrap; }
 .tl-m { position: absolute; bottom: 2px; text-align: center; font-size: .68em; color: var(--muted); }
-.tl-rows { position: relative; }
+.tl-rows { position: relative; will-change: transform; }
+/* 縦は自分では動かせず、横の位置に合わせて .tl-rows をずらす。overflow: clip は名前の追従（sticky）を壊さない */
+.tl-view { position: relative; overflow: hidden; overflow: clip; }
+.tl-grid { position: absolute; inset: 0; pointer-events: none; }
 .tl-line { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); }
 .tl-line.yr { background: color-mix(in srgb, var(--accent) 35%, var(--line)); width: 2px; }
 .tl-item {
