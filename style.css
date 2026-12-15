@@ -1174,3 +1174,7 @@ img.link-ico { object-fit: cover; background: var(--surface-2); padding: 0; }
 .memo.pin-mine, .pm-item.pin-mine { outline: 2px dashed var(--accent); outline-offset: 3px; }
 .memo.pin-shared.pin-mine, .pm-item.pin-shared.pin-mine { outline-offset: 5px; }
 .pm-list:has(.pin-mine) { gap: .7rem; padding: 5px; margin: -5px; }
+
+/* 自分だけのメモ（0.36）：日時の横に小さく */
+.memo-vis { margin-left: .5em; padding: 0 .45em; border: 1px solid currentColor; border-radius: 999px; font-size: .95em; }
+.memo-vis-check { font-size: .82em; }

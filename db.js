@@ -155,7 +155,7 @@ const BLANK = {
     date_note: '', character_ids: [], session_id: null, description: '', tags: [], visibility: 'all', color: '',
   }),
   messages: () => ({ body: '', author: '', read_by: [], likes: [], pinned: false }),
-  memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, pinned_by: [], author: '', position: null }),
+  memos: () => ({ body: '', color: 'yellow', done: false, pinned: false, pinned_by: [], visibility: 'members', author: '', position: null }),
   house_rules: () => ({ title: '', system: '共通', category: '進行・その他', body: '', tags: [], visibility: 'all', position: null }),
   custom_fields: () => ({ kind: 'PC', label: '', type: 'text', options: [], secret: false, sort: 0 }),
   links: () => ({ title: '', url: '', category: 'ツール', note: '', visibility: 'all', position: null, icon: '' }),
@@ -237,6 +237,7 @@ function seed() {
     memo({ author: 'ふみ', body: '灯と澪の続編：秋の灯台で再会する流れにしたい。NPCの老人の正体にも少し触れる', color: 'pink', pinned: true, position: 10 }),
     memo({ author: 'さよ', body: '透の初卓、CoC6版の短編から。KPはふみ', color: 'blue', pinned_by: ['ふみ'], position: 20 }),
     memo({ author: 'ふみ', body: 'ココフォリアの部屋の背景画像をそろえる', color: 'yellow', done: true, position: 30 }),
+    memo({ author: 'ふみ', body: '（ふみだけのメモの例）さよの誕生日のサプライズを考える', color: 'green', visibility: 'ふみ', position: 40 }),
   ];
   const link = (o, i) => ({ ...BLANK.links(), id: uid(), created_at: now(), updated_at: now(), position: (i + 1) * 10, ...o });
   const links = [

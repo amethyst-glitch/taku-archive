@@ -247,7 +247,7 @@ function markRead() {
 function renderMemos(box) {
   box.replaceChildren(
     h('div', { class: 'memo-bar' },
-      help('今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。ピン留めは2種類あり、「2人」は相方の画面にも出て実線の枠、「自分だけ」は相方の画面には影響せず点線の枠で囲まれます。', 'メモについて'),
+      help('今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。ピン留めは2種類あり、「2人」は相方の画面にも出て実線の枠、「自分だけ」は相方の画面には影響せず点線の枠で囲まれます。⋯ の「自分だけに見せる」か、編集中のチェックで、相方には見えない自分だけのメモにできます。', 'メモについて'),
       h('label', { class: 'fm-check' }, h('input', { type: 'checkbox', checked: O.showDone, onchange: e => { O.showDone = e.target.checked; drawMemos(); } }), '済んだメモも表示')),
     h('div', { id: 'memos', class: 'memo-grid' }));
   drawMemos();
@@ -264,6 +264,12 @@ function toggleMemoPinMine(m) {
   const by = m.pinned_by;
   queueSave('memos', m.id, 'pinned_by', by.includes(S.me.name) ? by.filter(n => n !== S.me.name) : [...by, S.me.name]);
 }
+// 公開範囲（0.36〜）：members＝2人、自分の名前＝自分だけ（相方からは DB の段階で見えない）
+// SQL（0.36）をまだ実行していない（visibility の列がない）ときは、選べないようにする
+// 相方が書いたメモを、相方から見えなくしてしまわないよう、切り替えられるのは自分が書いたメモだけ
+const canPrivate = m => typeof m.visibility === 'string' && m.author === S.me.name;
+const memoPrivate = m => typeof m.visibility === 'string' && m.visibility === S.me.name;
+function toggleMemoPrivate(m) { queueSave('memos', m.id, 'visibility', memoPrivate(m) ? 'members' : S.me.name); }
 // 並び：2人のピン留め → 自分だけのピン留め → そのほか
 const pinRank = m => memoPinShared(m) ? 2 : memoPinMine(m) ? 1 : 0;
 const memoList = () => [...S.memos].sort((a, b) => (pinRank(b) - pinRank(a)) || byPosition(a, b));
@@ -290,13 +296,15 @@ function memoCard(m) {
     { label: m.done ? '未完了に戻す' : '済にする', onClick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); } },
     { label: memoPinShared(m) ? 'ピン留め（2人）を外す' : 'ピン留め（2人）', onClick: () => { queueSave('memos', m.id, 'pinned', !m.pinned); drawMemos(); } },
     canPinMine(m) && { label: memoPinMine(m) ? 'ピン留め（自分だけ）を外す' : 'ピン留め（自分だけ）', onClick: () => { toggleMemoPinMine(m); drawMemos(); } },
+    canPrivate(m) && { label: memoPrivate(m) ? '2人に見せる' : '自分だけに見せる', onClick: () => { toggleMemoPrivate(m); drawMemos(); } },
     !m.done && { label: '↑ へ', disabled: i <= 0, onClick: () => { moveInList('memos', list, m.id, -1); drawMemos(); } },
     !m.done && { label: '↓ へ', disabled: i >= list.length - 1, onClick: () => { moveInList('memos', list, m.id, 1); drawMemos(); } },
     'sep',
     { label: '削除', danger: true, onClick: () => removeMemo(m) },
   ];
   const meta = h('div', { class: 'memo-meta muted small' },
-    h('span', { class: 'who', style: { '--c': memberColor(m.author) } }, m.author || ''), ' ', fmtDateTime(m.updated_at || m.created_at));
+    h('span', { class: 'who', style: { '--c': memberColor(m.author) } }, m.author || ''), ' ', fmtDateTime(m.updated_at || m.created_at),
+    memoPrivate(m) && h('span', { class: 'memo-vis' }, '自分だけ'));
   if (editing) {
     const ta = h('textarea', { rows: 3, placeholder: 'メモを書く', oninput: () => { autoGrow(ta); queueSave('memos', m.id, 'body', ta.value); } });
     ta.value = m.body || '';
@@ -306,6 +314,9 @@ function memoCard(m) {
         class: `mc c-${c}` + ((m.color || 'yellow') === c ? ' on' : ''), type: 'button', 'aria-label': l, title: l,
         onclick: () => { queueSave('memos', m.id, 'color', c); drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); },
       }))),
+      canPrivate(m) && h('label', { class: 'fm-check memo-vis-check' },
+        h('input', { type: 'checkbox', checked: memoPrivate(m), onchange: e => { queueSave('memos', m.id, 'visibility', e.target.checked ? S.me.name : 'members'); } }),
+        '自分だけに見せる（相方には見えない）'),
       h('div', { class: 'row-actions end' }, h('button', { class: 'btn small primary', type: 'button', onclick: () => { O.editing = null; flushSaves(); drawMemos(); } }, '完了')));
   }
   return h('div', {

@@ -1033,3 +1033,27 @@ alter table public.lines add column if not exists image text not null default ''
 -- ---------- 0.35：メモの「自分だけ」のピン留め ----------
 -- pinned（2人共通のピン留め）はそのまま使い、pinned_by に「自分だけ」でピン留めした人の名前を入れる（相方の画面には影響しない）
 alter table public.memos add column if not exists pinned_by text[] not null default '{}';
+
+-- ---------- 0.36：自分だけのメモ ----------
+-- visibility：members＝2人（これまでどおり）／自分の名前＝自分だけ（相方からは見えない）
+alter table public.memos add column if not exists visibility text not null default 'members';
+
+drop policy if exists memos_all    on public.memos;
+drop policy if exists memos_read   on public.memos;
+drop policy if exists memos_insert on public.memos;
+drop policy if exists memos_update on public.memos;
+drop policy if exists memos_delete on public.memos;
+create policy memos_read   on public.memos for select using (public.is_member() and public.can_see(visibility));
+create policy memos_insert on public.memos for insert with check (public.is_member());
+create policy memos_update on public.memos for update
+  using (public.is_member() and public.can_see(visibility)) with check (public.is_member());
+create policy memos_delete on public.memos for delete
+  using (public.is_member() and public.can_see(visibility));
+
+-- 変更履歴・ゴミ箱・最近の更新でも、自分だけのメモは相方に見せない
+-- （visibility の列ができる前の記録は「2人」として扱う）
+drop policy if exists history_read on public.history;
+create policy history_read on public.history for select
+  using (public.is_member()
+         and (table_name not in ('sessions', 'characters', 'events', 'house_rules', 'links', 'songs', 'memos')
+              or public.can_see(coalesce(snapshot ->> 'visibility', case when table_name = 'memos' then 'members' end))));
