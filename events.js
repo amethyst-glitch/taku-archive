@@ -381,7 +381,10 @@ let tlItems = [], tlScroll = null;
 let tlFree = false;   // タイムラインを横に動かせる状態か（「スクロール」ボタン）
 const DAY = 864e5;
 const TL_ROW = 30, TL_HEAD = 40, TL_PIN_H = 16, TL_PINS = 4;
-const SDA_OK = typeof CSS !== 'undefined' && !!CSS.supports?.('animation-timeline: scroll(nearest inline)');
+// iPhone・iPad（どのブラウザも Safari と同じ仕組みで動く）では、スクロール連動アニメーションで縦の位置がずれる
+// 報告があったため使わない（0.26）。それ以外で使えるブラウザだけ使う
+const IS_WEBKIT_ONLY = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Android/.test(navigator.userAgent);
+const SDA_OK = !IS_WEBKIT_ONLY && typeof CSS !== 'undefined' && !!CSS.supports?.('animation-timeline: scroll(nearest inline)');
 let tlStyleEl = null;
 const tlStyle = () => tlStyleEl || (tlStyleEl = document.head.appendChild(document.createElement('style')));
 
@@ -512,13 +515,10 @@ function drawTimeline() {
   };
   let raf = 0;
   const slide = () => {
+    // 縦のずれは、スクロールを受け取ったその場で描く（1コマ遅れてカクつかないように）。上端の細い線は次のコマで
+    if (!sda) rowsEl.style.transform = `translate3d(0, ${-offAt(scroll.scrollLeft)}px, 0)`;
     if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      const L = scroll.scrollLeft;
-      if (!sda) rowsEl.style.transform = `translateY(${-offAt(L)}px)`;
-      updatePins(L);
-    });
+    raf = requestAnimationFrame(() => { raf = 0; updatePins(scroll.scrollLeft); });
   };
   const bars = placed.map(({ it, sp, x, w, inside, lane }) => {
     const label = h('span', { class: 'tl-label' + (inside ? ' in' : ''), style: inside && it.color && sp.kind === 'bar' ? { color: inkOn(it.color) } : null },
