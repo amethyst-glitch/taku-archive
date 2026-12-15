@@ -813,7 +813,9 @@ export function help(content, label = '説明') {
       window.addEventListener('resize', closeHelp);
       window.addEventListener('scroll', closeHelp, true);
     },
-  }, '?');
+  });
+  // 「？」は文字ではなく図形で描く（文字だと書体によって丸の中で上下左右にずれるため）
+  btn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 5.8a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2.9-1.2 1.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="12.4" r="1.05" fill="currentColor"/></svg>';
   return btn;
 }
 

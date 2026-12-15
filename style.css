@@ -1152,8 +1152,9 @@ img.link-ico { object-fit: cover; background: var(--surface-2); padding: 0; }
   display: inline-grid; place-items: center; flex: none; vertical-align: .1em;
   width: 1.25rem; height: 1.25rem; margin: 0 .3rem; padding: 0;
   border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted);
-  font: 700 .72rem/1 inherit; letter-spacing: 0; cursor: pointer;
+  font-size: 1rem; line-height: 0; cursor: pointer; box-sizing: border-box;
 }
+.help-btn svg { display: block; width: .8rem; height: .8rem; }
 .help-btn:hover, .help-btn[aria-expanded="true"] { color: var(--accent-text); border-color: var(--accent); }
 /* 押しやすいように、見た目より広く反応させる */
 .help-btn { position: relative; }
