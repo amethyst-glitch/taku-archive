@@ -373,7 +373,8 @@ body.home-mode .main { max-width: 1180px; padding-top: .7rem; padding-bottom: 0;
 /* セリフ（吹き出し） */
 .say-wrap { position: relative; padding: .3rem 0 .1rem; }
 .say-wrap > .card-menu { position: absolute; top: 0; right: 0; }
-.say { display: flex; align-items: flex-start; gap: .75rem; padding-right: 2rem; }
+/* 顔のまわりの縁（3.5px）と吹き出しのしっぽ（10px）が重ならないよう、間をあける */
+.say { display: flex; align-items: flex-start; gap: 1.4rem; padding-right: 2rem; }
 .ln-face {
   flex: none; border-radius: 50%; object-fit: cover; background: var(--surface);
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--c, var(--line)), var(--shadow);
@@ -416,7 +417,7 @@ body.home-mode .main { max-width: 1180px; padding-top: .7rem; padding-bottom: 0;
   --m: #fff4b8; width: 100%; text-align: left; border: 0; border-radius: 6px 12px 12px 12px; background: var(--m); color: #3b3442;
   padding: .45rem .65rem; cursor: pointer; display: block;
 }
-.pm-text { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pm-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pm-item.mc-pink { --m: #ffd9e4; } .pm-item.mc-blue { --m: #d8e9ff; } .pm-item.mc-green { --m: #d9f3e2; } .pm-item.mc-purple { --m: #e8ddff; }
 @media (prefers-color-scheme: dark) {
   .pm-item { --m: #4a4426; color: #f6f1e0; } .pm-item.mc-pink { --m: #4d2f3a; } .pm-item.mc-blue { --m: #27374f; } .pm-item.mc-green { --m: #24402f; } .pm-item.mc-purple { --m: #3a3052; }
@@ -885,7 +886,8 @@ body.has-fab { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .rule-card > .card-presence { margin-top: .3rem; }
 .rule-empty { margin: .5rem 0 0; }
 .rules-tools { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: -.3rem 0 .8rem; }
-.rules-tools > span { flex: 1; min-width: 12em; }
+.rules-tools > span.muted { flex: 1; min-width: 12em; }
+.rules-tools-gap { flex: 1; }
 /* ルールのカードの項目の編集欄 */
 .ri-note { margin: 0; }
 .ri-list { display: grid; gap: .6rem; }
@@ -1144,3 +1146,23 @@ img.link-ico { object-fit: cover; background: var(--surface-2); padding: 0; }
 /* Others は4つ（閲覧リンクの人は2つ）並べる */
 .seg-wide.others-seg { display: flex; max-width: 620px; }
 .others-seg .seg-btn { flex: 1 1 auto; padding: .25em .5em; font-size: .9em; white-space: nowrap; gap: .2em; }
+
+/* 説明書き（？アイコン）：押したときだけ吹き出しで出す（0.33） */
+.help-btn {
+  display: inline-grid; place-items: center; flex: none; vertical-align: .1em;
+  width: 1.25rem; height: 1.25rem; margin: 0 .3rem; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted);
+  font: 700 .72rem/1 inherit; letter-spacing: 0; cursor: pointer;
+}
+.help-btn:hover, .help-btn[aria-expanded="true"] { color: var(--accent-text); border-color: var(--accent); }
+/* 押しやすいように、見た目より広く反応させる */
+.help-btn { position: relative; }
+.help-btn::after { content: ''; position: absolute; inset: -.5rem; }
+.help-pop {
+  position: fixed; z-index: 1000; width: max-content; max-width: min(20rem, calc(100vw - 16px));
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow), 0 8px 24px rgba(30, 24, 28, .14);
+  padding: .55rem .8rem; font-size: .84rem; line-height: 1.7; font-weight: 400; letter-spacing: 0; text-align: left;
+}
+.help-pop p { margin: 0; }
+.help-pop p + p { margin-top: .4rem; }

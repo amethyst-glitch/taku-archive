@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 import {
   S, views, isEditor, canEdit, find, avatar, field, visibilityField, pickerField, openDetail, historySection, viewValue,
   kebab, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, setTab,
-  deleteEntity, openTrash, paintPresence, visLabel, openModal, pickColor, inkOn, openColorSettings,
+  deleteEntity, openTrash, paintPresence, visLabel, openModal, pickColor, inkOn, openColorSettings, help,
 } from './core.js';
 import { STATUS_CLASS, sessionColor } from './scenario.js';
 
@@ -672,8 +672,7 @@ function detail(e) {
       f('description', '内容', 'textarea', { rows: 3 }),
       f('tags', 'タグ', 'tags', { ph: '例：出会い、事件、海' }),
       h('div', { class: 'two' }, f('color', '色（年表・カレンダー）', 'color'))),
-    canEdit() ? h('section', { class: 'section' }, h('h2', {}, '物語上の日付'),
-      h('p', { class: 'muted small' }, '年だけ・年と月だけでもOK。年が空なら「時期不明」に並びます。'),
+    canEdit() ? h('section', { class: 'section' }, h('h2', {}, '物語上の日付', help('年だけ・年と月だけでもOK。年が空なら「時期不明」に並びます。')),
       h('div', { class: 'three' }, f('year', '年', 'int', { ph: '2019' }), f('month', '月', 'int', { ph: '8' }), f('day', '日', 'int', { ph: '12' })),
       h('div', { class: 'three' }, f('end_year', '終わりの年（任意）', 'int'), f('end_month', '月', 'int'), f('end_day', '日', 'int')),
       f('date_note', '日付メモ', 'text', { ph: '例：桜の散るころ／1999年夏頃' }))

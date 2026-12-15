@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 import {
   S, views, STATUSES, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, datesField,
   pickerField, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, ask, autoGrow, setSaveStatus,
-  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, setTab, pickColor, openColorSettings, closeDrawer,
+  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, setTab, pickColor, openColorSettings, closeDrawer, help,
 } from './core.js';
 
 export const SYSTEMS = ['エモクロア', 'CoC6版', 'CoC7版', 'その他'];
@@ -221,9 +221,9 @@ function filesSection(s) {
     },
   });
   setTimeout(refreshFiles, 0);
-  return h('section', { class: 'section', dataset: { keep: '1' } }, h('h2', {}, 'セッションログ・ファイル'), box,
-    canEdit() && h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => input.click() }, '＋ ファイルを追加'), input),
-    canEdit() && h('p', { class: 'muted small' }, 'ココフォリアの「ログ出力」で保存したHTMLなど。1ファイル50MBまで。編集者のみ閲覧できます。'));
+  return h('section', { class: 'section', dataset: { keep: '1' } },
+    h('h2', {}, 'セッションログ・ファイル', canEdit() && help('ココフォリアの「ログ出力」で保存したHTMLなど。1ファイル50MBまで。編集者のみ閲覧できます。')), box,
+    canEdit() && h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => input.click() }, '＋ ファイルを追加'), input));
 }
 
 async function refreshFiles() {

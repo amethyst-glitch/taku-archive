@@ -6,7 +6,7 @@ import { charSongsSection } from './songs.js';
 import {
   S, views, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, listField, viewValue,
   queueSave, openDetail, historySection, deleteEntity, openTrash, paintPresence, visLabel, chipsField,
-  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal, genreBadge,
+  kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal, genreBadge, help,
 } from './core.js';
 
 const KINDS = ['PC', 'NPC'];
@@ -234,8 +234,7 @@ function detail(c) {
       f('background', '経歴', 'textarea', { rows: 3 }),
       h('div', { class: 'two' }, f('likes', '好きなもの', 'text'), f('dislikes', '苦手なもの', 'text')),
       f('relations', '関係性（他のPC/NPCとの）', 'textarea')),
-    h('section', { class: 'section' }, h('h2', {}, 'キャラシ'),
-      canEdit() && h('p', { class: 'muted small' }, '技能値などの数値は、キャラッシュ／いあきゃら側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。'),
+    h('section', { class: 'section' }, h('h2', {}, 'キャラシ', canEdit() && help('技能値などの数値は、キャラッシュ／いあきゃら側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。')),
       f('charash_url', 'キャラッシュ', 'url', { ph: 'https://charash.jp/…' }),
       f('cs6_url', '6版', 'url', { ph: 'https://…' }),
       f('cs_diff_url', '差分', 'url', { ph: 'https://…' }),

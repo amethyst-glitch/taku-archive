@@ -698,7 +698,7 @@ export function paintPresence() {
 export function historySection(table, ent, labels) {
   const list = h('div', { class: 'history-list' }, h('p', { class: 'muted small' }, '読み込み中…'));
   const det = h('details', { class: 'section wide history', ontoggle: () => { if (det.open) loadHistory(table, ent.id, list, labels); } },
-    h('summary', {}, h('span', {}, '変更履歴・元に戻す'), h('span', { class: 'muted small' }, 'タップで表示')), list);
+    h('summary', {}, h('span', {}, '変更履歴・元に戻す', help('同じ人が5分以内に続けて編集した内容は1件にまとめて記録されます。')), h('span', { class: 'muted small' }, 'タップで表示')), list);
   return det;
 }
 
@@ -725,8 +725,7 @@ async function loadHistory(table, id, list, labels) {
     h('button', { class: 'btn small', type: 'button', onclick: () => restoreEntry(e, '元に戻しますか？') }, '元に戻す')));
   list.replaceChildren(
     ...(rows.length ? rows : [h('p', { class: 'muted small' }, '履歴はまだありません')]),
-    ...(kidRows.length ? [h('h3', { class: 'sub' }, '削除した名台詞・ファイル'), ...kidRows] : []),
-    h('p', { class: 'muted small' }, '同じ人が5分以内に続けて編集した内容は1件にまとめて記録されます。'));
+    ...(kidRows.length ? [h('h3', { class: 'sub' }, '削除した名台詞・ファイル'), ...kidRows] : []));
 }
 
 export async function reloadTable(table) {
@@ -778,6 +777,46 @@ export async function openTrash(table, nameOf, onRestored) {
 
 /* ---------------- ⋯ メニュー ---------------- */
 // items: [{ label, onClick, disabled, danger }] / 区切りは 'sep'
+/* ---------------- 説明書き（？アイコン） ----------------
+   画面の幅を取らないよう、説明は小さな「？」に入れ、押したときだけ吹き出しで出す。
+   content は文字・要素・要素の配列、または開くたびに中身を作る関数 */
+let helpOpen = null;
+function closeHelp() {
+  if (!helpOpen) return;
+  helpOpen.pop.remove(); helpOpen.btn.setAttribute('aria-expanded', 'false'); helpOpen = null;
+  document.removeEventListener('pointerdown', onHelpOutside, true);
+  document.removeEventListener('keydown', onHelpKey, true);
+  window.removeEventListener('resize', closeHelp);
+  window.removeEventListener('scroll', closeHelp, true);
+}
+function onHelpOutside(e) { if (helpOpen && !helpOpen.pop.contains(e.target) && !helpOpen.btn.contains(e.target)) closeHelp(); }
+function onHelpKey(e) { if (e.key === 'Escape') { e.stopPropagation(); const b = helpOpen?.btn; closeHelp(); b?.focus(); } }
+export function help(content, label = '説明') {
+  const btn = h('button', {
+    class: 'help-btn', type: 'button', 'aria-label': label, title: label, 'aria-expanded': 'false',
+    onclick: e => {
+      e.preventDefault(); e.stopPropagation();   // <summary> や <label> の中でも、開け閉めや選択をしない
+      if (helpOpen?.btn === btn) { closeHelp(); return; }
+      closeHelp();
+      const body = typeof content === 'function' ? content() : content;
+      const pop = h('div', { class: 'help-pop', role: 'note' }, body);
+      document.body.append(pop);
+      const r = btn.getBoundingClientRect(), w = pop.offsetWidth, ph = pop.offsetHeight;
+      const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+      const below = r.bottom + 6 + ph <= window.innerHeight - 8 || r.top - 6 - ph < 8;
+      pop.style.left = left + 'px';
+      pop.style.top = (below ? r.bottom + 6 : r.top - 6 - ph) + 'px';
+      btn.setAttribute('aria-expanded', 'true');
+      helpOpen = { btn, pop };
+      document.addEventListener('pointerdown', onHelpOutside, true);
+      document.addEventListener('keydown', onHelpKey, true);
+      window.addEventListener('resize', closeHelp);
+      window.addEventListener('scroll', closeHelp, true);
+    },
+  }, '?');
+  return btn;
+}
+
 export function openMenu(anchor, items) {
   closeMenu();
   const menu = h('div', { class: 'ctx-menu', role: 'menu' },
@@ -907,7 +946,8 @@ export function chooser(title, options) {
 
 /* ---------------- ダイアログ ---------------- */
 export function openModal(title, ...content) {
-  const close = () => $('#modal')?.replaceChildren();
+  const close = () => { closeHelp(); $('#modal')?.replaceChildren(); };
+  closeHelp();
   $('#modal').replaceChildren(h('div', { class: 'overlay modal', onclick: e => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'modal-box', role: 'dialog', 'aria-label': title },
       h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'btn ghost', type: 'button', onclick: close }, '閉じる')),
@@ -942,8 +982,7 @@ export async function copyShareLink() {
     h('div', { class: 'row-actions' }, h('button', {
       class: 'btn primary', type: 'button',
       onclick: async () => { try { await navigator.clipboard.writeText(url); toast('コピーしました'); } catch { inp.focus(); toast('長押しでコピーしてください'); } },
-    }, 'コピー')),
-    h('p', { class: 'muted small' }, 'リンクを変えたいときは README の「閲覧リンクを作り直す」を見てください。'));
+    }, 'コピー'), help('リンクを変えたいときは README の「閲覧リンクを作り直す」を見てください。', 'リンクを変えたいとき')));
 }
 
 /* ---------------- 色（シナリオ・出来事ごと／タグ・ジャンルごと） ---------------- */
@@ -1007,8 +1046,7 @@ export function openColorSettings() {
     return h('div', { class: 'cs-row' }, chip, h('div', { class: 'color-row' }, pick, code, clear));
   };
   openModal('色の設定',
-    h('p', { class: 'muted small' }, '年表・カレンダー・タイムライン・カードの色です。シナリオや出来事ごとに色を決めた場合はそちらが優先され、次にタグ、最後にジャンルの色が使われます。'),
-    h('h3', { class: 'sub' }, 'ジャンル'),
+    h('h3', { class: 'sub' }, 'ジャンル', help('年表・カレンダー・タイムライン・カードの色です。シナリオや出来事ごとに色を決めた場合はそちらが優先され、次にタグ、最後にジャンルの色が使われます。', '色の使われ方')),
     h('div', { class: 'cs-list' }, (CONFIG.genres || []).map(g => row('genre', g))),
     h('h3', { class: 'sub' }, 'タグ'),
     tags.length ? h('div', { class: 'cs-list' }, tags.map(t => row('tag', t))) : h('p', { class: 'muted small' }, 'まだタグがありません（シナリオや出来事にタグを付けるとここに出ます）'));

@@ -2,7 +2,7 @@
 import { h, $, store, toast, fmtDateTime, richText } from './util.js';
 import {
   S, views, isEditor, find, memberColor, openDetail, openMenu, kebab, ask, queueSave, autoGrow,
-  updateFab, byPosition, moveInList, flushSaves, TAB_OF, setTab,
+  updateFab, byPosition, moveInList, flushSaves, TAB_OF, setTab, help,
 } from './core.js';
 import { CHANGELOG } from './changelog.js';
 import { renderSongs, drawSongs, editSong } from './songs.js';
@@ -106,8 +106,7 @@ function nameOfSnap(t, s) {
 
 function renderUpdate(box) {
   box.replaceChildren(h('div', { class: 'upd-grid' },
-    isEditor() && h('section', { class: 'upd-sec' }, h('h2', {}, '最近の更新'),
-      h('p', { class: 'muted small' }, '2人がこのアプリで追加・編集したものです（同じ人の5分以内の編集は1件にまとめています）。右の × で1件ずつ削除できます。'),
+    isEditor() && h('section', { class: 'upd-sec' }, h('h2', {}, '最近の更新', help('2人がこのアプリで追加・編集したものです（同じ人の5分以内の編集は1件にまとめています）。右の × で1件ずつ削除できます。')),
       h('ol', { id: 'activity', class: 'activity' }, h('li', { class: 'muted small' }, '読み込み中…'))),
     h('section', { class: 'upd-sec' }, h('h2', {}, 'アプリの更新履歴'),
       h('ol', { class: 'changelog' }, CHANGELOG.map(c => h('li', {},
@@ -248,7 +247,7 @@ function markRead() {
 function renderMemos(box) {
   box.replaceChildren(
     h('div', { class: 'memo-bar' },
-      h('p', { class: 'muted small' }, '今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。'),
+      help('今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。', 'メモについて'),
       h('label', { class: 'fm-check' }, h('input', { type: 'checkbox', checked: O.showDone, onchange: e => { O.showDone = e.target.checked; drawMemos(); } }), '済んだメモも表示')),
     h('div', { id: 'memos', class: 'memo-grid' }));
   drawMemos();

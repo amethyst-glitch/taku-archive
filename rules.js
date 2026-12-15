@@ -3,7 +3,7 @@ import { h, $, store, toast, fmtDateTime } from './util.js';
 import {
   S, views, isEditor, canEdit, field, visibilityField, openDetail, historySection, deleteEntity, openTrash,
   paintPresence, visLabel, kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, closeDrawer,
-  updateFab, find, savePath, autoGrow, ask, queueSave,
+  updateFab, find, savePath, autoGrow, ask, queueSave, help,
 } from './core.js';
 import { defaultCards, defaultSkills } from './rules-data.js';
 
@@ -52,13 +52,16 @@ function render(main) {
   else renderOriginal(body, head);
 }
 
-// 編集する人向けの案内とゴミ箱
-function cardTools(system) {
-  if (!isEditor()) return null;
-  if (!editable()) return h('p', { class: 'rules-note muted small' }, 'この内容をアプリで編集するには、Supabase の SQL Editor で新しい schema.sql を実行してください。');
-  return h('div', { class: 'rules-tools' },
-    h('span', { class: 'muted small' }, 'カード右上の ⋯ から編集・並べ替え。右下の「＋」でカードを追加できます。'),
-    h('button', {
+// このページの説明（？アイコン）と、編集する人向けのゴミ箱
+// lead：版の切り替えなど、同じ行の左に置くもの
+function cardTools(system, about, lead = null) {
+  const canEditCards = isEditor() && editable();
+  const tip = help(() => [h('p', {}, about()),
+    canEditCards && h('p', {}, 'カード右上の ⋯ から編集・並べ替え。右下の「＋」でカードを追加できます。')], 'このページについて');
+  return h('div', { class: 'rules-tools' }, lead, tip,
+    h('span', { class: 'rules-tools-gap' }),
+    isEditor() && !editable() && h('span', { class: 'muted small' }, 'この内容をアプリで編集するには、Supabase の SQL Editor で新しい schema.sql を実行してください。'),
+    canEditCards && h('button', {
       class: 'btn small', type: 'button',
       onclick: () => openTrash(TC, x => `${SYS_LABEL[x.system] || ''}：${cardTitle(x)}`),
     }, 'ゴミ箱'));
@@ -67,10 +70,8 @@ function cardTools(system) {
 /* ---------------- Emoklore ---------------- */
 function renderEmo(box) {
   box.replaceChildren(
-    h('p', { class: 'rules-note muted small' },
-      'エモクロアTRPGの公式ルール（Web版）の要点を短くまとめたものです。詳しくは ',
-      h('a', { href: 'https://emoklore.dicetous.com/', target: '_blank', rel: 'noopener noreferrer' }, '公式サイト'), ' で確認してください。'),
-    cardTools('emoklore'),
+    cardTools('emoklore', () => ['エモクロアTRPGの公式ルール（Web版）の要点を短くまとめたものです。詳しくは ',
+      h('a', { href: 'https://emoklore.dicetous.com/', target: '_blank', rel: 'noopener noreferrer' }, '公式サイト'), ' で確認してください。']),
     h('div', { id: 'rule-grid', class: 'rule-grid' }),
     skillSection('emoklore'));
   refreshCards();
@@ -84,9 +85,7 @@ function renderCoc(box) {
       onclick: () => { R.cocVer = v; store.set('cocVer', v); renderCoc(box); },
     }, l)));
   box.replaceChildren(
-    h('div', { class: 'rules-sub' }, verSeg),
-    h('p', { class: 'rules-note muted small' }, 'クトゥルフ神話TRPG（6版・7版）の基本ルールを、版の違いが分かるように要点だけまとめています。細かい数値や例外はルールブックで確認してください。'),
-    cardTools('coc'),
+    cardTools('coc', () => 'クトゥルフ神話TRPG（6版・7版）の基本ルールを、版の違いが分かるように要点だけまとめています。細かい数値や例外はルールブックで確認してください。', verSeg),
     h('div', { id: 'rule-grid', class: 'rule-grid' }),
     skillSection('coc'));
   refreshCards();
@@ -194,13 +193,7 @@ function skillSection(defaultMode) {
       arr.map(r => skillRow(r, m))));
     list.replaceChildren(...(groups.length ? groups : [h('p', { class: 'muted small' }, q ? '見つかりません' : 'まだありません')]));
     seg.querySelectorAll('.seg-btn').forEach(b => { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    note.textContent = {
-      emoklore: '＊はベース技能（全員Lv1）、★はEX技能。判定値は「能力値＋技能レベル」が基本です。',
-      coc: '6版と7版で名前が変わった技能を横に並べています。',
-      all: '用途ごとに「だいたいこれに当たる」技能を並べた対照表です（公式の対応表ではありません）。',
-    }[m];
     tools.replaceChildren(...(canEditSkills() ? [
-      h('span', { class: 'muted small' }, '技能を押すと開き、「編集」で直せます。グループ名の横の「＋」で、そのグループに技能を追加できます。'),
       h('button', { class: 'btn small', type: 'button', onclick: () => addSkill(m, '', skillsOf(m).at(-1)) }, '＋ 新しいグループに追加'),
       h('button', { class: 'btn small', type: 'button', onclick: () => openTrash(TS, x => `${SKILL_LIST_LABEL[x.list] || ''}：${skillTitle(x)}`) }, 'ゴミ箱'),
     ] : isEditor() ? [h('span', { class: 'muted small' }, '技能一覧をアプリで編集するには、Supabase の SQL Editor で新しい schema.sql を実行してください。')] : []));
@@ -212,12 +205,18 @@ function skillSection(defaultMode) {
     SKILL_LISTS.map(([v, l]) => h('button', {
       class: 'seg-btn', type: 'button', dataset: { m: v }, onclick: () => { R.skill = v; draw(); },
     }, l)));
-  const note = h('p', { class: 'muted small' });
+  // 説明は「？」に（開いたときの一覧の種類に合わせる）
+  const tip = help(() => [h('p', {}, {
+    emoklore: '＊はベース技能（全員Lv1）、★はEX技能。判定値は「能力値＋技能レベル」が基本です。',
+    coc: '6版と7版で名前が変わった技能を横に並べています。',
+    all: '用途ごとに「だいたいこれに当たる」技能を並べた対照表です（公式の対応表ではありません）。',
+  }[R.skill || mode]),
+  canEditSkills() && h('p', {}, '技能を押すと開き、「編集」で直せます。グループ名の横の「＋」で、そのグループに技能を追加できます。')], '技能一覧について');
   const tools = h('div', { class: 'rules-tools sk-tools' });
   wrap.append(
-    h('div', { class: 'skill-head' }, h('h2', {}, '技能一覧'), seg),
+    h('div', { class: 'skill-head' }, h('h2', {}, '技能一覧', tip), seg),
     h('input', { type: 'search', class: 'search', placeholder: '技能名・用途で検索', value: R.skillQ, oninput: e => { R.skillQ = e.target.value; draw(); } }),
-    note, tools, list);
+    tools, list);
   draw();
   return wrap;
 }

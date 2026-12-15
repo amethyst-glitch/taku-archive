@@ -1,6 +1,6 @@
 // 自分たちで追加する項目（PC用・NPC用のテンプレート）
 import { h, toast } from './util.js';
-import { S, canEdit, field, queueSave, openModal, ask, openTrash } from './core.js';
+import { S, canEdit, field, queueSave, openModal, ask, openTrash, help } from './core.js';
 
 export const FIELD_TYPES = [
   { value: 'text', label: '短い文章' },
@@ -143,9 +143,9 @@ export function openFieldManager(startKind, onChange) {
       h('div', { class: 'seg' }, ['PC', 'NPC'].map(k => h('button', {
         class: 'seg-btn' + (kind === k ? ' on' : ''), type: 'button', onclick: () => { kind = k; draw(); },
       }, `${k}の項目`))),
-      h('p', { class: 'muted small' }, `${kind}の詳細ページの「その他の項目」に、ここで作った項目が並びます。変更はすぐ保存され、相方の画面にも反映されます。`),
       h('div', { class: 'fm-list' }, list.length ? list.map((f, i) => row(f, i, list)) : h('p', { class: 'muted small' }, 'まだ項目がありません')),
-      h('div', { class: 'row-actions' }, h('button', { class: 'btn primary small', type: 'button', onclick: () => add() }, '＋ 項目を追加')),
+      h('div', { class: 'row-actions' }, h('button', { class: 'btn primary small', type: 'button', onclick: () => add() }, '＋ 項目を追加'),
+        help(`${kind}の詳細ページの「その他の項目」に、ここで作った項目が並びます。変更はすぐ保存され、相方の画面にも反映されます。`, '項目について')),
       presets.length > 0 && h('div', { class: 'fm-presets' }, h('span', { class: 'label muted small' }, 'よく使う項目から追加'),
         h('div', { class: 'toggle-chips' }, presets.map(p => h('button', { class: 'tchip', type: 'button', onclick: () => add(p) }, '＋ ' + p.label)))),
       h('div', { class: 'row-actions end' }, h('button', {

@@ -1,6 +1,6 @@
 // ランダムセリフ：Main のダッシュボードに、その時間帯のキャラの日常のひとことを、吹き出しで1つずつ出す（見えるのは ふみ・さよ だけ）
 import { h, toast } from './util.js';
-import { S, find, avatar, charColor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash } from './core.js';
+import { S, find, avatar, charColor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, help } from './core.js';
 import { resizeImage } from './character.js';
 
 const T = 'lines';
@@ -58,8 +58,8 @@ export function openLines(changed) {
         : h('p', { class: 'muted small ln-none' }, 'まだありません'));
   });
   openModal('セリフ',
-    h('p', { class: 'muted small' }, 'その時間帯のキャラたちの日常をのぞくような、ひとことを登録します。Main を開くたびに、いまの時間帯（と全日）のセリフから1つをランダムで、話しているキャラの吹き出しで出します。吹き出しを押すと次のセリフに変わります。ふみ・さよ にだけ見えます。'),
     h('div', { class: 'row-actions' },
+      help('その時間帯のキャラたちの日常をのぞくような、ひとことを登録します。Main を開くたびに、いまの時間帯（と全日）のセリフから1つをランダムで、話しているキャラの吹き出しで出します。吹き出しを押すと次のセリフに変わります。ふみ・さよ にだけ見えます。', 'セリフについて'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => openTrash(T, s => `「${(s.body || '').slice(0, 30)}」`, () => openLines()) }, 'ゴミ箱'),
       h('button', { class: 'btn primary small', type: 'button', onclick: () => editLine(null) }, '＋ セリフを追加')),
     groups);
@@ -168,9 +168,8 @@ function editLine(l, slot) {
       h('label', { class: 'lk-field' }, h('span', {}, '話した人'), who),
       freeWrap,
       h('label', { class: 'lk-field' }, h('span', {}, '時間帯'), slotSel),
-      h('div', { class: 'lk-field' }, h('span', {}, '画像（任意）'),
-        h('div', { class: 'lk-icon-row' }, preview, pickBtn, clearBtn, file),
-        h('span', { class: 'muted small' }, '表情などをセリフごとに選べます。選ばないときはキャラの画像を使います')),
+      h('div', { class: 'lk-field' }, h('span', {}, '画像（任意）', help('表情などをセリフごとに選べます。選ばないときはキャラの画像を使います')),
+        h('div', { class: 'lk-icon-row' }, preview, pickBtn, clearBtn, file)),
       h('div', { class: 'row-actions end' },
         h('button', { class: 'btn ghost', type: 'button', onclick: () => openLines() }, '一覧に戻る'),
         !isNew && h('button', { class: 'btn ghost danger', type: 'button', onclick: () => removeLine(l) }, 'ゴミ箱へ'),
