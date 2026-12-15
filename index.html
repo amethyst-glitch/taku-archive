@@ -18,8 +18,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js"></script>
+  <script>
+    // 古いファイルがブラウザに残って表示されないように、いまの版（changelog.js のいちばん上の ver）を
+    // ファイル名の後ろに付けて読み込む（例：core.js?v=0.25）。版が変わると、別のファイルとして読み直される。
+    // ※ .js のファイルを新しく足したときは、下の FILES に名前を足すこと
+    (async () => {
+      const FILES = ['app', 'changelog', 'character', 'config', 'core', 'db', 'events', 'fields', 'home',
+        'others', 'rules', 'rules-data', 'scenario', 'songs', 'util'];
+      let v = '';
+      try {
+        const t = await (await fetch('changelog.js?t=' + Date.now(), { cache: 'no-store' })).text();
+        v = (t.match(/ver:\s*'([^']+)'/) || [])[1] || '';
+      } catch (e) { /* 読めなければ、ふつうに読み込む */ }
+      const q = v ? '?v=' + encodeURIComponent(v) : '';
+      if (q && HTMLScriptElement.supports?.('importmap')) {
+        const map = { imports: {} };
+        for (const f of FILES) map.imports['./' + f + '.js'] = './' + f + '.js' + q;
+        const im = document.createElement('script');
+        im.type = 'importmap'; im.textContent = JSON.stringify(map);
+        document.head.append(im);
+      }
+      const css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = 'style.css' + q;
+      document.head.append(css);
+      const app = document.createElement('script');
+      app.type = 'module'; app.src = 'app.js' + q;
+      document.head.append(app);
+    })();
+  </script>
 </head>
 <body>
   <main class="login"><p class="muted">読み込み中…</p></main>
