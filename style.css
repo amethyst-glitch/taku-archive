@@ -1004,7 +1004,6 @@ body.has-fab { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .memo.done { opacity: .6; }
 .memo.done .memo-body { text-decoration: line-through; }
 .memo.done .memo-check { opacity: 1; }
-.memo-pin { position: absolute; top: -.55rem; left: 50%; font-size: 1.1em; }
 .memo.editing { padding-left: .8rem; }
 .memo.editing textarea { background: rgba(255,255,255,.55); border: 0; color: inherit; }
 .memo-colors { display: flex; gap: .35rem; }
@@ -1167,3 +1166,11 @@ img.link-ico { object-fit: cover; background: var(--surface-2); padding: 0; }
 }
 .help-pop p { margin: 0; }
 .help-pop p + p { margin-top: .4rem; }
+
+/* メモのピン留め（0.35）：アイコンではなく枠で見分ける。2人＝実線、自分だけ＝点線（両方なら二重） */
+.memo.pin-shared { box-shadow: 0 0 0 2px var(--accent), 0 8px 18px rgba(80, 50, 90, .1); }
+.pm-item.pin-shared { box-shadow: 0 0 0 2px var(--accent); }
+.memo-grid:has(.pin-mine) { gap: 1.1rem; }
+.memo.pin-mine, .pm-item.pin-mine { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.memo.pin-shared.pin-mine, .pm-item.pin-shared.pin-mine { outline-offset: 5px; }
+.pm-list:has(.pin-mine) { gap: .7rem; padding: 5px; margin: -5px; }

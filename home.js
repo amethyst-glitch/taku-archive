@@ -3,7 +3,7 @@ import { h, toast, store } from './util.js';
 import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions, find, openDetail } from './core.js';
 import { resizeImage } from './character.js';
 import { sessionColor } from './scenario.js';
-import { openOthers } from './others.js';
+import { openOthers, memoPinShared, memoPinMine, memoPinClass } from './others.js';
 import { currentSlot, pickLine, poolNow, openLines, speechBubble } from './lines.js';
 
 const T = 'links';
@@ -130,13 +130,17 @@ function liveSec() {
 }
 
 function memoSec() {
-  const list = S.memos.filter(m => m.pinned && !m.done && (m.body || '').trim()).sort(byPosition);
-  if (!list.length) return null;
-  const shown = list.slice(0, 3);
+  // 2人のピン留めと自分だけのピン留めを、それぞれ3件まで（両方付いているメモは「2人」のほうに1回だけ）
+  const usable = S.memos.filter(m => !m.done && (m.body || '').trim()).sort(byPosition);
+  const shared = usable.filter(memoPinShared);
+  const mine = usable.filter(m => !memoPinShared(m) && memoPinMine(m));
+  if (!shared.length && !mine.length) return null;
+  const shown = [...shared.slice(0, 3), ...mine.slice(0, 3)];
+  const rest = shared.length + mine.length - shown.length;
   return section('sec:memo', 'memo-sec', 'Pinned Notes', null,
     h('ul', { class: 'pm-list' }, shown.map(m => h('li', {},
-      h('button', { class: `pm-item mc-${m.color || 'yellow'}`, type: 'button', onclick: () => openOthers('memo') }, h('span', { class: 'pm-text' }, m.body))))),
-    list.length > shown.length ? h('button', { class: 'pm-more muted small', type: 'button', onclick: () => openOthers('memo') }, `ほか ${list.length - shown.length} 件 →`) : null);
+      h('button', { class: `pm-item mc-${m.color || 'yellow'}${memoPinClass(m)}`, type: 'button', onclick: () => openOthers('memo') }, h('span', { class: 'pm-text' }, m.body))))),
+    rest > 0 ? h('button', { class: 'pm-more muted small', type: 'button', onclick: () => openOthers('memo') }, `ほか ${rest} 件 →`) : null);
 }
 
 function dashboard(fresh) {

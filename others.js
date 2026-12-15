@@ -247,13 +247,26 @@ function markRead() {
 function renderMemos(box) {
   box.replaceChildren(
     h('div', { class: 'memo-bar' },
-      help('今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。', 'メモについて'),
+      help('今後の展開やちょっとした思いつきのメモ。済んだら「済」にしておくと下にたたまれます。ピン留めは2種類あり、「2人」は相方の画面にも出て実線の枠、「自分だけ」は相方の画面には影響せず点線の枠で囲まれます。', 'メモについて'),
       h('label', { class: 'fm-check' }, h('input', { type: 'checkbox', checked: O.showDone, onchange: e => { O.showDone = e.target.checked; drawMemos(); } }), '済んだメモも表示')),
     h('div', { id: 'memos', class: 'memo-grid' }));
   drawMemos();
 }
 
-const memoList = () => [...S.memos].sort((a, b) => (b.pinned - a.pinned) || byPosition(a, b));
+// メモのピン留めは2種類（0.35〜）。アイコンは出さず、メモの枠で見分ける
+//   2人：pinned（相方の画面にも出る）→ 実線の枠 ／ 自分だけ：pinned_by に自分の名前（相方には影響しない）→ 点線の枠
+// SQL（0.35）をまだ実行していない（pinned_by の列がない）ときは、自分だけのピン留めは出さない
+const canPinMine = m => Array.isArray(m.pinned_by);
+export const memoPinShared = m => !!m.pinned;
+export const memoPinMine = m => canPinMine(m) && m.pinned_by.includes(S.me.name);
+export const memoPinClass = m => (memoPinShared(m) ? ' pin-shared' : '') + (memoPinMine(m) ? ' pin-mine' : '');
+function toggleMemoPinMine(m) {
+  const by = m.pinned_by;
+  queueSave('memos', m.id, 'pinned_by', by.includes(S.me.name) ? by.filter(n => n !== S.me.name) : [...by, S.me.name]);
+}
+// 並び：2人のピン留め → 自分だけのピン留め → そのほか
+const pinRank = m => memoPinShared(m) ? 2 : memoPinMine(m) ? 1 : 0;
+const memoList = () => [...S.memos].sort((a, b) => (pinRank(b) - pinRank(a)) || byPosition(a, b));
 
 function drawMemos() {
   const box = $('#memos');
@@ -275,7 +288,8 @@ function memoCard(m) {
   const menu = () => [
     { label: '編集', onClick: () => { O.editing = m.id; drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); } },
     { label: m.done ? '未完了に戻す' : '済にする', onClick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); } },
-    { label: m.pinned ? 'ピン留めを外す' : 'ピン留め', onClick: () => { queueSave('memos', m.id, 'pinned', !m.pinned); drawMemos(); } },
+    { label: memoPinShared(m) ? 'ピン留め（2人）を外す' : 'ピン留め（2人）', onClick: () => { queueSave('memos', m.id, 'pinned', !m.pinned); drawMemos(); } },
+    canPinMine(m) && { label: memoPinMine(m) ? 'ピン留め（自分だけ）を外す' : 'ピン留め（自分だけ）', onClick: () => { toggleMemoPinMine(m); drawMemos(); } },
     !m.done && { label: '↑ へ', disabled: i <= 0, onClick: () => { moveInList('memos', list, m.id, -1); drawMemos(); } },
     !m.done && { label: '↓ へ', disabled: i >= list.length - 1, onClick: () => { moveInList('memos', list, m.id, 1); drawMemos(); } },
     'sep',
@@ -295,7 +309,7 @@ function memoCard(m) {
       h('div', { class: 'row-actions end' }, h('button', { class: 'btn small primary', type: 'button', onclick: () => { O.editing = null; flushSaves(); drawMemos(); } }, '完了')));
   }
   return h('div', {
-    class: `memo c-${m.color || 'yellow'}${m.done ? ' done' : ''}${m.pinned ? ' pinned' : ''}`, dataset: { id: m.id },
+    class: `memo c-${m.color || 'yellow'}${m.done ? ' done' : ''}${memoPinClass(m)}`, dataset: { id: m.id },
     ondblclick: () => { O.editing = m.id; drawMemos(); },
   },
   kebab(menu),
@@ -303,7 +317,6 @@ function memoCard(m) {
     class: 'memo-check', type: 'button', 'aria-pressed': String(!!m.done), 'aria-label': m.done ? '未完了に戻す' : '済にする',
     onclick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); },
   }, m.done ? '✓' : ''),
-  m.pinned && h('span', { class: 'memo-pin', 'aria-hidden': 'true' }, '📌'),
   h('p', { class: 'memo-body' }, m.body ? richText(m.body, { format: false }) : h('span', { class: 'muted' }, '（空のメモ）')),
   meta);
 }

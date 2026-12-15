@@ -1029,3 +1029,7 @@ end $$;
 -- ---------- 0.30：セリフごとの画像（表情など） ----------
 -- 空のときは、話した人のキャラの画像を使う。画像は avatars（キャラ画像と同じ置き場）に保存
 alter table public.lines add column if not exists image text not null default '';
+
+-- ---------- 0.35：メモの「自分だけ」のピン留め ----------
+-- pinned（2人共通のピン留め）はそのまま使い、pinned_by に「自分だけ」でピン留めした人の名前を入れる（相方の画面には影響しない）
+alter table public.memos add column if not exists pinned_by text[] not null default '{}';
