@@ -1,5 +1,6 @@
 // イメージソング：Others の Songs と、キャラ詳細の「イメージソング」
 import { h, $, toast, richText } from './util.js';
+import { richArea } from './rich.js';
 import { CONFIG } from './config.js';
 import {
   S, isEditor, find, avatar, kebab, openModal, ask, queueSave, flushSaves, openTrash, visOptions, byPosition, moveInList,
@@ -74,7 +75,7 @@ function songCard(s, list) {
         class: 'pchip', type: 'button', onclick: e => { e.stopPropagation(); openDetail('characters', c.id); },
       }, avatar(c, 20), c.name || '（名前未設定）')),
       (s.genres || []).map(g => genreBadge(g))) : null,
-    s.note && h('p', { class: 'song-note' }, richText(s.note, { format: false })));
+    s.note && h('p', { class: 'song-note' }, richText(s.note)));
 }
 
 const sortedChars = () => [...S.characters].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'PC' ? -1 : 1) || (a.kana || a.name).localeCompare(b.kana || b.name, 'ja'));
@@ -93,8 +94,7 @@ export function editSong(song, preset = {}) {
   const [fTitle, title] = inp('曲名', 'title', { placeholder: '例：夜明けの歌' });
   const [fArtist, artist] = inp('アーティスト（任意）', 'artist', {});
   const [fUrl, url] = inp('URL（任意）', 'url', { type: 'url', inputmode: 'url', placeholder: 'https://…（YouTube・Spotify など）', autocapitalize: 'off' });
-  const note = h('textarea', { rows: 2, placeholder: '例：エンディングで流したい' });
-  note.value = cur.note || '';
+  const note = richArea({ rows: 2, placeholder: '例：エンディングで流したい', label: 'メモ', value: cur.note || '' });
   const vis = h('select', {}, visOptions().map(o => h('option', { value: o.value, selected: (cur.visibility || 'all') === o.value }, o.label)));
 
   const charBox = h('div', { class: 'toggle-chips' });
@@ -133,7 +133,7 @@ export function editSong(song, preset = {}) {
       fTitle, fArtist, fUrl,
       h('div', { class: 'lk-field' }, h('span', {}, 'キャラクター'), charBox),
       h('div', { class: 'lk-field' }, h('span', {}, 'ジャンル'), genreBox),
-      h('label', { class: 'lk-field' }, h('span', {}, 'メモ（任意）'), note),
+      h('div', { class: 'lk-field' }, h('span', { onclick: () => note.focus() }, 'メモ（任意）'), note),
       h('label', { class: 'lk-field' }, h('span', {}, '見える人'), vis),
       h('div', { class: 'row-actions end' },
         !isNew && h('button', { class: 'btn ghost danger', type: 'button', onclick: () => { close(); removeSong(song); } }, 'ゴミ箱へ'),

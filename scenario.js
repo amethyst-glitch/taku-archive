@@ -1,5 +1,6 @@
 // Scenario タブ：卓組みボード
-import { h, $, fmtDate, fmtDateTime, fmtSize, store, toast } from './util.js';
+import { h, $, fmtDate, fmtDateTime, fmtSize, store, toast, richText } from './util.js';
+import { richArea } from './rich.js';
 import { CONFIG } from './config.js';
 import {
   S, views, STATUSES, isEditor, canEdit, find, memberColor, memberOptions, avatar, field, visibilityField, datesField,
@@ -320,7 +321,7 @@ function quoteCard(q) {
   if (!canEdit()) {
     return h('div', { class: `quote ${kindCls}`, dataset: { id: q.id } },
       h('div', { class: 'quote-head' }, h('span', { class: 'qkind' }, q.kind), q.speaker && h('b', {}, q.speaker), h('span', { class: 'spacer' }), likeBtn),
-      h('p', { class: 'qbody' }, q.body), q.comment && h('p', { class: 'qcomment' }, q.comment));
+      h('p', { class: 'qbody' }, richText(q.body)), q.comment && h('p', { class: 'qcomment' }, richText(q.comment)));
   }
   const kindSel = h('select', {
     class: 'qkind-sel', 'aria-label': '種類',
@@ -328,9 +329,7 @@ function quoteCard(q) {
   }, QUOTE_KINDS.map(k => h('option', { value: k }, k)));
   kindSel.value = QUOTE_KINDS.includes(q.kind) ? q.kind : '名台詞';
   const ta = (key, ph, cls) => {
-    const t = h('textarea', { class: cls, rows: 1, placeholder: ph, oninput: () => { autoGrow(t); queueQuote(q.id, key, t.value); } });
-    t.value = q[key] || '';
-    return t;
+    return richArea({ cls, rows: 1, placeholder: ph, value: q[key] || '', onInput: v => queueQuote(q.id, key, v) });
   };
   const speaker = h('input', { class: 'qspeaker', placeholder: '発言者', list: 'speaker-list', oninput: () => queueQuote(q.id, 'speaker', speaker.value) });
   speaker.value = q.speaker || '';

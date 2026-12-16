@@ -1,5 +1,6 @@
 // Rules タブ：Emoklore / CoC のルール要点（編集できる）、技能の対照表、Original（自分たちのルール）
-import { h, $, store, toast, fmtDateTime } from './util.js';
+import { h, $, store, toast, fmtDateTime, richText } from './util.js';
+import { richArea } from './rich.js';
 import {
   S, views, isEditor, canEdit, field, visibilityField, openDetail, historySection, deleteEntity, openTrash,
   paintPresence, visLabel, kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, closeDrawer,
@@ -106,12 +107,12 @@ function refreshCards() {
 
 // 1つの項目の中身（CoC は 共通・6版・7版。ver：'both' / 'v6' / 'v7' / 'all'（版のタグをいつも付ける））
 function itemBody(it, isCoc, ver) {
-  if (!isCoc) return it.v ? [h('div', { class: 'ver' }, it.v)] : [];
+  if (!isCoc) return it.v ? [h('div', { class: 'ver' }, richText(it.v))] : [];
   const tag = ver === 'both' || ver === 'all';
   const parts = [];
-  if (it.v) parts.push(h('div', { class: 'ver' }, it.v));
-  if (it.v6 && ver !== 'v7') parts.push(h('div', { class: 'ver' }, tag ? h('span', { class: 'vtag v6' }, '6版') : null, it.v6));
-  if (it.v7 && ver !== 'v6') parts.push(h('div', { class: 'ver' }, tag ? h('span', { class: 'vtag v7' }, '7版') : null, it.v7));
+  if (it.v) parts.push(h('div', { class: 'ver' }, richText(it.v)));
+  if (it.v6 && ver !== 'v7') parts.push(h('div', { class: 'ver' }, tag ? h('span', { class: 'vtag v6' }, '6版') : null, richText(it.v6)));
+  if (it.v7 && ver !== 'v6') parts.push(h('div', { class: 'ver' }, tag ? h('span', { class: 'vtag v7' }, '7版') : null, richText(it.v7)));
   return parts;
 }
 function ruleRows(r, ver) {
@@ -340,7 +341,7 @@ function card(r) {
     r.category && h('span', { class: 'badge' }, r.category),
     r.visibility && r.visibility !== 'all' && h('span', { class: 'badge lock' }, '🔒 ' + visLabel(r.visibility))),
   h('h3', { class: 'card-title' }, ruleTitle(r)),
-  r.body && h('p', { class: 'hr-body' }, r.body),
+  r.body && h('p', { class: 'hr-body' }, richText(r.body)),
   (r.tags || []).length > 0 && h('div', { class: 'chips' }, r.tags.map(t => h('span', { class: 'chip tag' }, '#' + t))),
   h('div', { class: 'muted small' }, r.updated_at ? `更新 ${fmtDateTime(r.updated_at)}${r.updated_by ? '・' + r.updated_by : ''}` : ''),
   h('div', { class: 'card-presence' }));
@@ -436,9 +437,8 @@ function itemsField(r) {
   const set = (iid, k, v) => savePath(TC, r.id, `items.${iid}.${k}`, v);
   const renumber = arr => arr.forEach((it, n) => { const p = (n + 1) * 10; if (it.pos !== p) set(it.id, 'pos', p); });
   const area = (it, k, label, ph) => {
-    const ta = h('textarea', { rows: 2, placeholder: ph, 'aria-label': label, oninput: () => { autoGrow(ta); set(it.id, k, ta.value); } });
-    ta.value = it[k] || '';
-    return h('label', { class: 'ri-sub' }, h('span', { class: 'label' }, label), ta);
+    const ta = richArea({ rows: 2, placeholder: ph, label, value: it[k] || '', onInput: v => set(it.id, k, v) });
+    return h('div', { class: 'ri-sub' }, h('span', { class: 'label', onclick: () => ta.focus() }, label), ta);
   };
   const draw = () => {
     const items = itemsOf(current());

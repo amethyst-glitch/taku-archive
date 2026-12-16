@@ -1,5 +1,6 @@
 // Others タブ：更新ログ／ふみ⇄さよのメッセージ／今後の展開メモ
-import { h, $, store, toast, fmtDateTime, richText } from './util.js';
+import { h, $, store, toast, fmtDateTime, richText, plainText } from './util.js';
+import { richArea } from './rich.js';
 import {
   S, views, isEditor, find, memberColor, openDetail, openMenu, kebab, ask, queueSave, autoGrow,
   updateFab, byPosition, moveInList, flushSaves, TAB_OF, setTab, help,
@@ -95,10 +96,10 @@ const OP_LABEL = { INSERT: '追加', UPDATE: '編集', DELETE: '削除' };
 function nameOfSnap(t, s) {
   if (!s) return '';
   if (t === 'characters') return s.name || '（名前未設定）';
-  if (t === 'quotes') return `「${(s.body || '').slice(0, 24)}」`;
+  if (t === 'quotes') return `「${plainText(s.body).slice(0, 24)}」`;
   if (t === 'session_files') return s.name || '';
   if (t === 'custom_fields') return s.label || '';
-  if (t === 'memos') return (s.body || '').slice(0, 24);
+  if (t === 'memos') return plainText(s.body).slice(0, 24);
   if (t === 'lines') return `「${(s.body || '').slice(0, 24)}」`;
   if (t === 'skill_rows') return s.name || s.note || s.v6 || s.v7 || '（無題の技能）';
   return s.title || '（無題）';
@@ -292,7 +293,7 @@ function memoCard(m) {
   const list = memoList().filter(x => !x.done);
   const i = list.findIndex(x => x.id === m.id);
   const menu = () => [
-    { label: '編集', onClick: () => { O.editing = m.id; drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); } },
+    { label: '編集', onClick: () => { O.editing = m.id; drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] .rich-ed`)?.focusEnd(), 30); } },
     { label: m.done ? '未完了に戻す' : '済にする', onClick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); } },
     { label: memoPinShared(m) ? 'ピン留め（2人）を外す' : 'ピン留め（2人）', onClick: () => { queueSave('memos', m.id, 'pinned', !m.pinned); drawMemos(); } },
     canPinMine(m) && { label: memoPinMine(m) ? 'ピン留め（自分だけ）を外す' : 'ピン留め（自分だけ）', onClick: () => { toggleMemoPinMine(m); drawMemos(); } },
@@ -306,13 +307,12 @@ function memoCard(m) {
     h('span', { class: 'who', style: { '--c': memberColor(m.author) } }, m.author || ''), ' ', fmtDateTime(m.updated_at || m.created_at),
     memoPrivate(m) && h('span', { class: 'memo-vis' }, '自分だけ'));
   if (editing) {
-    const ta = h('textarea', { rows: 3, placeholder: 'メモを書く', oninput: () => { autoGrow(ta); queueSave('memos', m.id, 'body', ta.value); } });
-    ta.value = m.body || '';
+    const ta = richArea({ rows: 3, placeholder: 'メモを書く', value: m.body || '', onInput: v => queueSave('memos', m.id, 'body', v) });
     return h('div', { class: `memo c-${m.color || 'yellow'} editing`, dataset: { id: m.id } },
       ta,
       h('div', { class: 'memo-colors', role: 'group', 'aria-label': '色' }, MEMO_COLORS.map(([c, l]) => h('button', {
         class: `mc c-${c}` + ((m.color || 'yellow') === c ? ' on' : ''), type: 'button', 'aria-label': l, title: l,
-        onclick: () => { queueSave('memos', m.id, 'color', c); drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30); },
+        onclick: () => { queueSave('memos', m.id, 'color', c); drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] .rich-ed`)?.focusEnd(), 30); },
       }))),
       canPrivate(m) && h('label', { class: 'fm-check memo-vis-check' },
         h('input', { type: 'checkbox', checked: memoPrivate(m), onchange: e => { queueSave('memos', m.id, 'visibility', e.target.checked ? S.me.name : 'members'); } }),
@@ -321,14 +321,14 @@ function memoCard(m) {
   }
   return h('div', {
     class: `memo c-${m.color || 'yellow'}${m.done ? ' done' : ''}${memoPinClass(m)}`, dataset: { id: m.id },
-    ondblclick: () => { O.editing = m.id; drawMemos(); },
+    ondblclick: () => { O.editing = m.id; drawMemos(); setTimeout(() => $(`.memo[data-id="${m.id}"] .rich-ed`)?.focusEnd(), 30); },
   },
   kebab(menu),
   h('button', {
     class: 'memo-check', type: 'button', 'aria-pressed': String(!!m.done), 'aria-label': m.done ? '未完了に戻す' : '済にする',
     onclick: () => { queueSave('memos', m.id, 'done', !m.done); drawMemos(); },
   }, m.done ? '✓' : ''),
-  h('p', { class: 'memo-body' }, m.body ? richText(m.body, { format: false }) : h('span', { class: 'muted' }, '（空のメモ）')),
+  h('p', { class: 'memo-body' }, m.body ? richText(m.body) : h('span', { class: 'muted' }, '（空のメモ）')),
   meta);
 }
 
@@ -339,7 +339,7 @@ async function addMemo() {
     S.memos.push(m);
     O.editing = m.id;
     drawMemos();
-    setTimeout(() => $(`.memo[data-id="${m.id}"] textarea`)?.focus(), 30);
+    setTimeout(() => $(`.memo[data-id="${m.id}"] .rich-ed`)?.focusEnd(), 30);
   } catch (e) { toast('追加できませんでした：' + e.message); }
 }
 

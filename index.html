@@ -29,7 +29,7 @@
     } catch (e) { /* 読めなければ初期の色 */ }
     (async () => {
       const FILES = ['app', 'changelog', 'character', 'config', 'core', 'db', 'events', 'fields', 'home',
-        'lines', 'others', 'rules', 'rules-data', 'scenario', 'songs', 'util'];
+        'lines', 'others', 'rich', 'rules', 'rules-data', 'scenario', 'songs', 'util'];
       let v = '';
       try {
         const t = await (await fetch('changelog.js?t=' + Date.now(), { cache: 'no-store' })).text();

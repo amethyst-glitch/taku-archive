@@ -79,12 +79,19 @@ export function toast(msg, ms = 2600) {
   box._t = setTimeout(() => box.classList.remove('show'), ms);
 }
 
-// 文章の中のURLをリンクに、**太字** *斜体* __下線__ を装飾にする（format=false ならURLだけ）
+// 文章の中のURLをリンクに、**太字** *斜体* __下線__ を装飾にする（format=false ならURLだけ、links=false ならURLはそのまま文字）
 // HTMLとして解釈せず、文字のまま組み立てるので安全です
+// 斜体は1行の中だけ。斜体の中に **太字** を入れられる（***太字の斜体*** も読める）
 const URL_RE = String.raw`(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)`;
-export function richText(text, { format = true } = {}) {
+const ITALIC_RE = String.raw`\*((?:\*\*[^\n]+?\*\*|[^*\n])+?)\*(?!\*)`;   // 閉じの * のすぐ後に * が続くときは、太字の記号の一部とみなす
+const BOLD_RE = String.raw`\*\*([\s\S]+?)\*\*`;
+const UNDER_RE = String.raw`__([\s\S]+?)__`;
+export function richText(text, { format = true, links = true } = {}) {
   const s = String(text ?? '');
-  const re = new RegExp(format ? `${URL_RE}|\\*\\*([\\s\\S]+?)\\*\\*|__([\\s\\S]+?)__|\\*([^*\\n]+?)\\*` : URL_RE, 'g');
+  const parts = [links ? URL_RE : '((?!))'];   // URL を使わないときも、かっこの番号がずれないよう決して当たらない組を置く
+  if (format) parts.push(ITALIC_RE, BOLD_RE, UNDER_RE);
+  if (!links && !format) return s ? [s] : [];
+  const re = new RegExp(parts.join('|'), 'g');
   const out = [];
   let last = 0, m;
   while ((m = re.exec(s))) {
@@ -98,11 +105,17 @@ export function richText(text, { format = true } = {}) {
       }
       out.push(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'vlink', onclick: e => e.stopPropagation(), ondblclick: e => e.stopPropagation() }, url));
       if (tail) out.push(tail);
-    } else if (m[2] != null) out.push(h('b', {}, richText(m[2], { format })));
-    else if (m[3] != null) out.push(h('u', {}, richText(m[3], { format })));
-    else if (m[4] != null) out.push(h('i', {}, richText(m[4], { format })));
+    } else if (m[2] != null) out.push(h('i', {}, richText(m[2], { format, links })));
+    else if (m[3] != null) out.push(h('b', {}, richText(m[3], { format, links })));
+    else if (m[4] != null) out.push(h('u', {}, richText(m[4], { format, links })));
     last = re.lastIndex;
   }
   if (last < s.length) out.push(s.slice(last));
   return out;
+}
+// 一覧や履歴の短い表示用に、装飾の記号を外した文字だけにする
+export function plainText(text) {
+  const root = document.createElement('div');
+  root.append(...richText(text, { links: false }));
+  return root.textContent.replace(/\u200b/g, '');
 }

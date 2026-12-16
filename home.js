@@ -1,5 +1,5 @@
 // Main タブ：上にダッシュボード（ランダムセリフ・進行中のシナリオ・ピン留めメモ）、下にツールやドライブへのリンク集
-import { h, toast, store } from './util.js';
+import { h, toast, store, richText } from './util.js';
 import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions, find, openDetail } from './core.js';
 import { resizeImage } from './character.js';
 import { sessionColor } from './scenario.js';
@@ -139,7 +139,7 @@ function memoSec() {
   const rest = shared.length + mine.length - shown.length;
   return section('sec:memo', 'memo-sec', 'Pinned Notes', null,
     h('ul', { class: 'pm-list' }, shown.map(m => h('li', {},
-      h('button', { class: `pm-item mc-${m.color || 'yellow'}${memoPinClass(m)}`, type: 'button', onclick: () => openOthers('memo') }, h('span', { class: 'pm-text' }, m.body))))),
+      h('button', { class: `pm-item mc-${m.color || 'yellow'}${memoPinClass(m)}`, type: 'button', onclick: () => openOthers('memo') }, h('span', { class: 'pm-text' }, richText(m.body)))))),
     rest > 0 ? h('button', { class: 'pm-more muted small', type: 'button', onclick: () => openOthers('memo') }, `ほか ${rest} 件 →`) : null);
 }
 

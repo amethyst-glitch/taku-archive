@@ -1,6 +1,7 @@
 // 各タブで共通の仕組み：状態、画面遷移、自動保存、入力欄、履歴、ダイアログ
 import { CONFIG } from './config.js';
 import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText, normDate } from './util.js';
+import { richArea } from './rich.js';
 
 export const STATUSES = ['予定', '進行中', '通過', '中断'];
 export const FONT_SIZES = [{ label: '小', px: 13 }, { label: '中', px: 14 }, { label: '大', px: 15.5 }];
@@ -183,7 +184,7 @@ function enableSwipeClose(overlay, sheet) {
     y0 = null; active = false; dy = 0;
     if (e.touches.length !== 1 || overlay.scrollTop > 0) return;
     if (document.getElementById('ask') || document.querySelector('#modal .overlay')) return;
-    const ta = e.target.closest?.('textarea, select');
+    const ta = e.target.closest?.('textarea, select, .rich-ed');
     if (ta && ta === document.activeElement) return;
     y0 = e.touches[0].clientY;
   }, { passive: true });
@@ -350,7 +351,7 @@ function viewField(path, label, type, v, opt) {
   } else if (type === 'url') out = h('a', { href: v, target: '_blank', rel: 'noopener noreferrer', class: 'vlink' }, v.replace(/^https?:\/\//, ''));
   else if (type === 'date') out = fmtDate(v);
   else if (type === 'color') out = h('span', { class: 'color-view' }, h('span', { class: 'swatch', style: { background: v } }), h('code', { class: 'color-code' }, v));
-  else if (type === 'textarea' && opt.rich) out = richText(v);
+  else if (type === 'textarea') out = richText(v);   // 長い文章は、太字・斜体・下線とURLを表示に反映（0.38〜すべての欄）
   else out = String(v);
   return h('div', { class: 'vfield' + (type === 'textarea' ? ' long' : '') + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
     h('span', { class: 'label' }, label), h('div', { class: 'vval' }, out));
@@ -361,8 +362,8 @@ export function field(table, ent, path, label, type = 'text', opt = {}) {
   let input;
   const base = { id: `f-${path.replace(/\./g, '-')}`, dataset: { field: path, type } };
   if (type === 'textarea') {
-    input = h('textarea', { ...base, rows: opt.rows || 2, placeholder: opt.ph || '' });
-    input.addEventListener('input', () => autoGrow(input));
+    // 見た目のまま編集できる欄（太字などはキーボードの上のツールボックスから）
+    input = richArea({ ...base, rows: opt.rows || 2, placeholder: opt.ph || '', label });
   } else if (type === 'color') {
     return colorField(table, ent, path, label, base, opt);
   } else if (type === 'select') {
@@ -388,37 +389,14 @@ export function field(table, ent, path, label, type = 'text', opt = {}) {
   });
   input.addEventListener('focus', () => S.db.setPresence(`${table}:${ent.id}`, path));
   input.addEventListener('blur', () => S.db.setPresence(`${table}:${ent.id}`, null));
-  // 装飾ボタンつきの欄は <label> にしない（ラベルを押すとボタンが押されてしまうため）
-  if (opt.rich && type === 'textarea') {
+  // 文章の欄（contenteditable）は <label> で包めないので、見出しと並べた <div> にする
+  if (type === 'textarea') {
     return h('div', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
-      h('div', { class: 'field-head' }, h('label', { class: 'label', for: base.id }, label), richBar(input)),
-      input);
+      h('span', { class: 'label', onclick: () => input.focus() }, label), input);
   }
   return h('label', { class: 'field' + (opt.wide ? ' wide' : '') + (opt.cls ? ' ' + opt.cls : ''), dataset: { key: path } },
     h('span', { class: 'label' }, label),
     link ? h('div', { class: 'url-row' }, input, link) : input);
-}
-
-// 太字・斜体・下線のボタン。選んだ文字を **…** *…* __…__ で囲む（もう一度押すと外す）
-const MARKS = [['**', 'B', '太字'], ['*', 'I', '斜体'], ['__', 'U', '下線']];
-function richBar(ta) {
-  const apply = mark => {
-    const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value, n = mark.length;
-    if (v.slice(s - n, s) === mark && v.slice(e, e + n) === mark) {
-      ta.setRangeText(v.slice(s, e), s - n, e + n, 'select');
-    } else {
-      ta.setRangeText(mark + v.slice(s, e) + mark, s, e, 'end');
-      ta.setSelectionRange(s + n, e + n);
-    }
-    ta.focus();
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  return h('div', { class: 'rich-bar', role: 'toolbar', 'aria-label': '文字の装飾' },
-    MARKS.map(([mark, l, name]) => h('button', {
-      class: `rich-btn rb-${l.toLowerCase()}`, type: 'button', title: `${name}（選んだ文字を ${mark}…${mark} で囲む）`, 'aria-label': name,
-      onmousedown: e => e.preventDefault(), // 押しても入力欄の選択が外れないように
-      onclick: e => { e.preventDefault(); apply(mark); },
-    }, l)));
 }
 
 // 色を選ぶ欄：色の見本＋カラーコード（#e58fa8 など）を直接入力できる欄

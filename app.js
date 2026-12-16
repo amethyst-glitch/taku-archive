@@ -135,7 +135,7 @@ function enableTabSwipe() {
   let x0 = 0, y0 = 0, t0 = 0, ok = false;
   main.addEventListener('touchstart', e => {
     ok = e.touches.length === 1 && !S.open && !drawerOpen() && !document.querySelector('.ctx-menu, #modal .overlay, #ask')
-      && !e.target.closest('input, textarea, select, .cal-grid, .composer, [data-noswipe]');
+      && !e.target.closest('input, textarea, select, .rich-ed, .rich-tools, .cal-grid, .composer, [data-noswipe]');
     if (!ok) return;
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
   }, { passive: true });
