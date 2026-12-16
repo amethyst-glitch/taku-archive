@@ -16,9 +16,13 @@ const LABELS = {
   kind: '区分', genres: 'ジャンル', name: '名前', kana: '読み', owner: '担当PL', status: '状態', color: 'イメージカラー', avatar: '画像',
   age: '年齢', birth_year: '生年', birth_month: '誕生月', birth_day: '誕生日', gender: '性別', height: '身長', job: '職業',
   first_person: '一人称', nickname: '呼び名', appearance: '外見', personality: '性格', background: '経歴', likes: '好きなもの',
-  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', cs6_url: 'キャラシ 6版', cs_diff_url: 'キャラシ 差分', cs7_url: 'キャラシ 7版', other_url: 'いあきゃら・その他', base_date: '基準日', avatar_full: '画像（大）',
+  dislikes: '苦手なもの', relations: '関係性', catchphrase: '代表的な台詞', charash_url: 'キャラッシュ', cs6_url: 'キャラクターシート 6版', cs7_url: 'キャラクターシート 7版', cs_diff_url: 'キャラクターシート 差分', other_url: 'キャラクターシート その他', base_date: '基準日', avatar_full: '画像（大）',
   tags: 'タグ', memo: 'メモ', coc: 'CoCキャラシ', emo: 'エモクロアキャラシ', extra: 'その他の項目', visibility: '公開範囲',
 };
+
+// 性別の選択肢（0.37〜プルダウン）。それまでに自由入力した値が選択肢にないときは、消えないよう選択肢に足す
+const GENDERS = ['男性', '女性', 'その他', '不明'];
+const genderOptions = cur => [{ value: '', label: '（未選択）' }, ...GENDERS, ...(cur && !GENDERS.includes(cur) ? [cur] : [])];
 
 // キャラシの項目（必要に応じてここを書き換えれば画面も変わります）
 const COC_STATS = [['STR', 'STR'], ['CON', 'CON'], ['POW', 'POW'], ['DEX', 'DEX'], ['APP', 'APP'], ['SIZ', 'SIZ'], ['INT', 'INT'], ['EDU', 'EDU']];
@@ -224,7 +228,7 @@ function detail(c) {
         ? [h('div', { class: 'two-wide' }, f('base_date', '基準日', 'date', { onInput: drawAge }), f('age', '年齢（手入力）', 'text')), ageHint]
         : h('div', { class: 'two' }, viewValue('年齢', ageText(c)), f('base_date', '基準日', 'date')),
       h('div', { class: 'two' }, f('color', 'イメージカラー', 'color')),
-      h('div', { class: 'two' }, f('gender', '性別', 'text'), f('height', '身長', 'text')),
+      h('div', { class: 'two' }, f('gender', '性別', 'select', { options: genderOptions(c.gender) }), f('height', '身長', 'text')),
       h('div', { class: 'two' }, f('job', '職業', 'text'), f('first_person', '一人称', 'text')),
       f('nickname', '呼び名・あだ名', 'text')),
     h('section', { class: 'section' }, h('h2', {}, '人物'),
@@ -234,12 +238,12 @@ function detail(c) {
       f('background', '経歴', 'textarea', { rows: 3 }),
       h('div', { class: 'two' }, f('likes', '好きなもの', 'text'), f('dislikes', '苦手なもの', 'text')),
       f('relations', '関係性（他のPC/NPCとの）', 'textarea')),
-    h('section', { class: 'section' }, h('h2', {}, 'キャラシ', canEdit() && help('技能値などの数値は、キャラッシュ／いあきゃら側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。')),
+    h('section', { class: 'section' }, h('h2', {}, 'キャラクターシート', canEdit() && help('技能値などの数値は、キャラクターシートのサイト側で管理します。ここにはリンクだけ置いておけば、二重に更新しなくて済みます。')),
       f('charash_url', 'キャラッシュ', 'url', { ph: 'https://charash.jp/…' }),
       f('cs6_url', '6版', 'url', { ph: 'https://…' }),
-      f('cs_diff_url', '差分', 'url', { ph: 'https://…' }),
       f('cs7_url', '7版', 'url', { ph: 'https://…' }),
-      f('other_url', 'いあきゃら・その他', 'url', { ph: 'https://iachara.com/…' })),
+      f('cs_diff_url', '差分', 'url', { ph: 'https://…' }),
+      f('other_url', 'その他', 'url', { ph: 'https://…' })),
     customWrap(c),
     appearancesSection(c),
     charSongsSection(c),
