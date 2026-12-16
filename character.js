@@ -1,5 +1,5 @@
 // Character タブ：PC / NPC の一覧とプロフィール・キャラシ
-import { h, $, fmtDate, store, toast } from './util.js';
+import { h, $, fmtDate, store, toast, openState } from './util.js';
 import { CONFIG } from './config.js';
 import { customSections, openFieldManager } from './fields.js';
 import { charSongsSection } from './songs.js';
@@ -9,6 +9,8 @@ import {
   kebab, moveInList, byPosition, duplicate, openDrawer, topBar, updateTopBar, chooser, closeDrawer, openModal, genreBadge, help,
 } from './core.js';
 
+// クトゥルフ・エモクロアの欄の開け閉めは、キャラごとに端末で覚える（まだ開け閉めしていなければ、入力があるときだけ開く）
+const sheetOpen = openState('charSheetOpen');
 const KINDS = ['PC', 'NPC'];
 const GENRES = () => CONFIG.genres || [];
 const CHAR_STATUSES = ['存命', 'ロスト', '引退', '行方不明', '不明'];
@@ -250,7 +252,7 @@ function detail(c) {
     h('section', { class: 'section' }, h('h2', {}, 'メモ'),
       f('tags', 'タグ', 'tags', { ph: '例：続投、探索者、エモクロア' }),
       f('memo', 'メモ', 'textarea', { rows: 3 })),
-    h('details', { class: 'section wide sheet-sec coc', open: hasData(c.coc) },
+    h('details', { class: 'section wide sheet-sec coc', open: sheetOpen.get(c.id + ':coc', hasData(c.coc)), ontoggle: e => sheetOpen.set(c.id + ':coc', e.target.open) },
       h('summary', {}, h('span', {}, 'クトゥルフ神話TRPG'), h('span', { class: 'muted small' }, hasData(c.coc) ? '' : '未入力・タップで開く')),
       h('div', { class: 'two narrow' }, f('coc.edition', '版', 'select', { options: ['6版', '7版'] })),
       h('h3', { class: 'sub' }, '能力値'), stats('coc', COC_STATS),
@@ -261,7 +263,7 @@ function detail(c) {
         f('coc.artifacts', 'アーティファクト', 'textarea'),
         f('coc.spells', '呪文', 'textarea')),
       f('coc.notes', 'メモ', 'textarea')),
-    h('details', { class: 'section wide sheet-sec emo', open: hasData(c.emo) },
+    h('details', { class: 'section wide sheet-sec emo', open: sheetOpen.get(c.id + ':emo', hasData(c.emo)), ontoggle: e => sheetOpen.set(c.id + ':emo', e.target.open) },
       h('summary', {}, h('span', {}, 'エモクロアTRPG'), h('span', { class: 'muted small' }, hasData(c.emo) ? '' : '未入力・タップで開く')),
       h('h3', { class: 'sub' }, '能力値'), stats('emo', EMO_STATS),
       h('h3', { class: 'sub' }, 'ステータス'), stats('emo', EMO_STATUS),

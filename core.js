@@ -1,6 +1,6 @@
 // 各タブで共通の仕組み：状態、画面遷移、自動保存、入力欄、履歴、ダイアログ
 import { CONFIG } from './config.js';
-import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText, normDate } from './util.js';
+import { h, $, splitTags, fmtDate, fmtDateTime, store, toast, richText, normDate, openState } from './util.js';
 import { richArea } from './rich.js';
 
 export const STATUSES = ['予定', '進行中', '通過', '中断'];
@@ -673,9 +673,11 @@ export function paintPresence() {
 }
 
 /* ---------------- 履歴・ゴミ箱（⑥） ---------------- */
+const historyOpen = openState('historyOpen');
 export function historySection(table, ent, labels) {
   const list = h('div', { class: 'history-list' }, h('p', { class: 'muted small' }, '読み込み中…'));
-  const det = h('details', { class: 'section wide history', ontoggle: () => { if (det.open) loadHistory(table, ent.id, list, labels); } },
+  // 開け閉めは、シナリオ・キャラなどの種類ごとに端末で覚える（開いていれば、詳細を開いたときに読み込む）
+  const det = h('details', { class: 'section wide history', open: historyOpen.get(table, false), ontoggle: () => { historyOpen.set(table, det.open); if (det.open) loadHistory(table, ent.id, list, labels); } },
     h('summary', {}, h('span', {}, '変更履歴・元に戻す', help('同じ人が5分以内に続けて編集した内容は1件にまとめて記録されます。')), h('span', { class: 'muted small' }, 'タップで表示')), list);
   return det;
 }

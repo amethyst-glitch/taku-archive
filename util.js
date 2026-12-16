@@ -70,6 +70,16 @@ export const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 保存できない環境では無視 */ } },
 };
 
+// 開け閉めの状態を覚える（端末ごと）。保存できない環境でも、アプリを開いているあいだはメモリで覚えておく
+const openMemo = {};
+export function openState(key) {
+  const all = () => (openMemo[key] ??= store.get(key, {}) || {});
+  return {
+    get: (id, def) => (id in all() ? !!all()[id] : def),
+    set: (id, open) => { all()[id] = open ? 1 : 0; store.set(key, all()); },
+  };
+}
+
 export function toast(msg, ms = 2600) {
   let box = document.getElementById('toast');
   if (!box) { box = h('div', { id: 'toast', role: 'status' }); document.body.append(box); }

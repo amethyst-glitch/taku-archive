@@ -1,5 +1,5 @@
 // Main タブ：上にダッシュボード（ランダムセリフ・進行中のシナリオ・ピン留めメモ）、下にツールやドライブへのリンク集
-import { h, toast, store, richText } from './util.js';
+import { h, toast, richText, openState } from './util.js';
 import { S, views, isEditor, kebab, moveInList, byPosition, queueSave, flushSaves, openModal, ask, openTrash, visOptions, find, openDetail } from './core.js';
 import { resizeImage } from './character.js';
 import { sessionColor } from './scenario.js';
@@ -69,12 +69,13 @@ function board() {
 }
 
 /* ---------- 開閉（右上の＋／－。開いているかどうかは端末ごとに覚える） ---------- */
-const FOLD_KEY = 'homeFold';
-const isClosed = id => !!store.get(FOLD_KEY, {})[id];
+// 'homeFold' には「閉じているもの」を 1 で入れる（0.29 からの形のまま）
+const closedState = openState('homeFold');
+const isClosed = id => closedState.get(id, false);
 function fold(id, cls, head, ...body) {
   return h('details', {
     class: 'fold ' + cls, open: !isClosed(id),
-    ontoggle: e => { const m = store.get(FOLD_KEY, {}); if (e.target.open) delete m[id]; else m[id] = 1; store.set(FOLD_KEY, m); },
+    ontoggle: e => closedState.set(id, !e.target.open),
   },
   h('summary', { class: 'tile-head' }, head),
   h('div', { class: 'fold-body' }, body));
@@ -86,10 +87,9 @@ function section(id, cls, title, extras, ...body) {
   const bodyEl = h('div', { class: 'sec-body', hidden: isClosed(id) }, body);
   const btn = h('button', { class: 'sec-toggle', type: 'button', 'aria-expanded': String(!isClosed(id)), 'aria-label': `${title}を開く／閉じる` }, isClosed(id) ? '＋' : '－');
   btn.addEventListener('click', () => {
-    const m = store.get(FOLD_KEY, {});
-    const close = !m[id];
-    if (close) m[id] = 1; else delete m[id];
-    store.set(FOLD_KEY, m);
+    // 保存してある値ではなく、いま見えている状態から決める（見た目と覚えている状態がずれないように）
+    const close = !wrap.classList.contains('closed');
+    closedState.set(id, close);
     wrap.classList.toggle('closed', close); bodyEl.hidden = close;
     btn.textContent = close ? '＋' : '－'; btn.setAttribute('aria-expanded', String(!close));
     fitSoon();

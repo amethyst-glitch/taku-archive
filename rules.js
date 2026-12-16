@@ -1,5 +1,5 @@
 // Rules タブ：Emoklore / CoC のルール要点（編集できる）、技能の対照表、Original（自分たちのルール）
-import { h, $, store, toast, fmtDateTime, richText } from './util.js';
+import { h, $, store, toast, fmtDateTime, richText, openState } from './util.js';
 import { richArea } from './rich.js';
 import {
   S, views, isEditor, canEdit, field, visibilityField, openDetail, historySection, deleteEntity, openTrash,
@@ -21,8 +21,10 @@ const R = {
   seg: store.get('rulesSeg', 'emoklore'),
   skill: null, skillQ: '', cocVer: store.get('cocVer', 'both'),
   q: '', system: '', category: '', sort: store.get('hrSort', 'manual'),
-  opened: { emoklore: null, coc: null },   // 開いているカードのID（最初は上の2枚）
+  top: { emoklore: [], coc: [] },   // まだ開け閉めしていないカードは、上の2枚だけ開いておく
 };
+// カードの開け閉めは、カードごとに端末で覚える
+const cardOpen = openState('rulesOpen');
 export const ruleTitle = r => r.title || '（無題のルール）';
 export const cardTitle = r => r.title || '（無題のカード）';
 const isCardOpen = () => S.open?.table === TC;
@@ -98,7 +100,7 @@ function refreshCards() {
   if (!grid || R.seg === 'original') return;
   const system = R.seg;
   const list = cardsOf(system);
-  if (!R.opened[system]) R.opened[system] = new Set(list.slice(0, 2).map(r => r.id));
+  R.top[system] = list.slice(0, 2).map(r => r.id);
   const cards = list.map(r => ruleCard(r, system)).filter(Boolean);
   grid.replaceChildren(...(cards.length ? cards : [h('p', { class: 'muted empty' },
     list.length ? 'この版に当てはまる内容がありません' : 'まだありません。右下の「＋」からカードを追加できます。')]));
@@ -127,10 +129,9 @@ function ruleCard(r, system) {
   const rows = ruleRows(r, system === 'coc' ? R.cocVer : 'all');
   const hasItems = itemsOf(r).length > 0;
   if (!rows.length && hasItems) return null;   // 選んだ版に当てはまる項目がないカードは出さない
-  const opened = R.opened[system];
   const det = h('details', {
-    class: 'rule-det', open: opened.has(r.id),
-    ontoggle: () => { if (det.open) opened.add(r.id); else opened.delete(r.id); },
+    class: 'rule-det', open: cardOpen.get(r.id, R.top[system].includes(r.id)),
+    ontoggle: () => cardOpen.set(r.id, det.open),
   },
   h('summary', {}, h('span', { class: 'rule-title' }, cardTitle(r)), r.lead && h('span', { class: 'rule-lead muted small' }, r.lead)),
   rows.length ? h('dl', { class: 'rule-list' }, rows) : h('p', { class: 'muted small rule-empty' }, '項目はまだありません'));
