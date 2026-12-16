@@ -10,7 +10,7 @@ function render(el, md) {
   el.replaceChildren(...richText(md, { links: false }));
   // 最後の改行は、そのままだと画面に空の行が出ないので、表示のためだけの <br> を足す（保存には含めない）
   if (md.endsWith('\n')) el.append(h('br'));
-  el.classList.toggle('empty', !md);
+  el.classList.toggle('rich-empty', !md);
 }
 
 const BLOCK = new Set(['DIV', 'P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE']);
@@ -96,7 +96,7 @@ export function richArea({ value = '', rows = 2, placeholder = '', label = '', c
   // ほかの input の処理より先に、いまの中身を記号つきの文字にしておく
   el.addEventListener('input', () => {
     cur = toMarkdown(el);
-    el.classList.toggle('empty', !cur);
+    el.classList.toggle('rich-empty', !cur);
     onInput?.(cur);
   });
   // 改行は段落ではなく <br> に（ブラウザによって <div> で区切られるのを避ける）

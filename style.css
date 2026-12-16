@@ -1178,8 +1178,9 @@ img.link-ico { object-fit: cover; background: var(--surface-2); padding: 0; }
   -webkit-user-select: text; user-select: text;
 }
 .rich-ed:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-.rich-ed.empty::before { content: attr(data-ph); color: var(--muted); opacity: .8; pointer-events: none; }
-.rich-ed:not([data-ph]).empty::before { content: ''; }
+/* 空のときの案内の文字は、文章の流れから外して左上に重ねる（文章の中に置くと、タップしたときにカーソルが真ん中などに置かれるため） */
+.rich-ed { position: relative; }
+.rich-ed.rich-empty[data-ph]::before { content: attr(data-ph); position: absolute; top: .4em; left: .7em; right: .7em; color: var(--muted); opacity: .8; pointer-events: none; }
 .field > .label { cursor: default; }
 .memo.editing .rich-ed { background: rgba(255,255,255,.55); border: 0; color: inherit; }
 @media (prefers-color-scheme: dark) { .memo.editing .rich-ed { background: rgba(0,0,0,.18); } }
